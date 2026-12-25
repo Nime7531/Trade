@@ -18,15 +18,15 @@ ANCHORS = ["AAPL","MSFT","NVDA","AMZN","GOOGL","GOOG","META","BRK.B","AVGO","TSL
 
 # Konzept -> priorisierte XBRL-Tags (us-gaap, dann ifrs-full, dann dei)
 CONCEPTS = {
- "revenue": ["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet","RevenueFromContractWithCustomerIncludingAssessedTax","Revenue"],
+ "revenue": ["Revenues","RevenueFromContractWithCustomerExcludingAssessedTax","SalesRevenueNet","RevenueFromContractWithCustomerIncludingAssessedTax","Revenue","RevenueFromContractsWithCustomers"],
  "gross_profit": ["GrossProfit"],
  "cost_of_revenue": ["CostOfRevenue","CostOfGoodsAndServicesSold"],
  "ebit": ["OperatingIncomeLoss","ProfitLossFromOperatingActivities"],
  "interest_expense": ["InterestExpense","InterestExpenseDebt","FinanceCosts"],
  "tax": ["IncomeTaxExpenseBenefit","IncomeTaxExpenseContinuingOperations"],
- "net_income": ["NetIncomeLoss","ProfitLoss"],
- "eps_diluted": ["EarningsPerShareDiluted"],
- "eps_basic": ["EarningsPerShareBasic"],
+ "net_income": ["NetIncomeLoss","ProfitLossAttributableToOwnersOfParent","ProfitLoss"],
+ "eps_diluted": ["EarningsPerShareDiluted","DilutedEarningsLossPerShare"],
+ "eps_basic": ["EarningsPerShareBasic","BasicEarningsLossPerShare"],
  "depreciation": ["DepreciationDepletionAndAmortization","DepreciationAndAmortization","Depreciation","AmortizationOfIntangibleAssets","DepreciationAmortizationAndAccretionNet","DepreciationAndAmortisationExpense"],
  "cfo": ["NetCashProvidedByUsedInOperatingActivities","NetCashProvidedByUsedInOperatingActivitiesContinuingOperations","CashFlowsFromUsedInOperatingActivities"],
  "capex": ["PaymentsToAcquirePropertyPlantAndEquipment","PaymentsToAcquireProductiveAssets","PurchaseOfPropertyPlantAndEquipment"],
@@ -80,7 +80,7 @@ def concept_facts(facts_json, concept, currency=None):
     """Fakten des Tags mit dem juengsten Periodenende (Tag-Wechsel!),
     USD-Einheit bevorzugt, Berichtswaehrung sonst uebernommen."""
     taxonomies = facts_json.get("facts", {})
-    best, best_key = [], None
+    cands = []
     for prio, tag in enumerate(CONCEPTS[concept]):
         for tax in ("us-gaap", "ifrs-full", "dei"):
             node = taxonomies.get(tax, {}).get(tag)
@@ -92,10 +92,15 @@ def concept_facts(facts_json, concept, currency=None):
                        if "end" in e and "val" in e]
                 if not out: continue
                 latest = max(e["end"] for e in out)
-                key = (latest, unit.startswith("USD"), -prio)
-                if best_key is None or key > best_key:
-                    best, best_key = out, key
-    return best
+                cands.append((latest, prio, unit, out))
+    if not cands: return []
+    max_latest = max(c[0] for c in cands)
+    # Tags mit fast aktuellem Periodenende: Prioritaet schlaegt Aktualitaet
+    # (Gesamtertrag Revenues statt engerem Vertragsertrag, NetIncomeLoss statt ProfitLoss).
+    # Veraltete Tags (Tag-Wechsel, z. B. NVDA/PFE) fallen durch das 120-Tage-Fenster.
+    eligible = [c for c in cands if (d(max_latest) - d(c[0])).days <= 120]
+    eligible.sort(key=lambda c: (c[1], not c[2].startswith("USD"), c[0]))
+    return eligible[0][3]
 
 def d(s): return date.fromisoformat(s)
 
@@ -119,8 +124,10 @@ def ttm_value(entries, cumulative):
         annual = [p for p in periods if p["dur"] >= 300]
         ytd = [p for p in periods if p["dur"] < 300]
         if ytd and (not annual or ytd[-1]["end"] > annual[-1]["end"]):
-            cur = ytd[-1]
-            prev_annual = [p for p in annual if p["end"] < cur["end"]]
+            latest = ytd[-1]["end"]
+            cur = max((p for p in ytd if p["end"] == latest), key=lambda p: p["dur"])
+            prev_annual = [p for p in annual if p["end"] < cur["end"]
+                           and abs((d(cur["start"]) - d(p["end"])).days) <= 120]
             # Vorjahres-YTD: gleicher Monat/Tag ein Jahr frueher, aehnliche Dauer
             prior_ytd = [p for p in ytd if abs((d(cur["end"])-d(p["end"])).days-365) <= 20 and abs(p["dur"]-cur["dur"]) <= 20]
             if prev_annual and prior_ytd:
@@ -136,7 +143,8 @@ def ttm_value(entries, cumulative):
         latest = ytd[-1]["end"]
         cur = max((p for p in ytd if p["end"] == latest), key=lambda p: p["dur"])
         # cur muss YTD sein: Dauer >120 (Halbjahr/9M) oder Q1 mit GJ-Start
-        prev_annual = [p for p in annual if p["end"] < cur["end"]]
+        prev_annual = [p for p in annual if p["end"] < cur["end"]
+                       and abs((d(cur["start"]) - d(p["end"])).days) <= 120]
         prior_ytd = [p for p in ytd if abs((d(cur["end"])-d(p["end"])).days-365) <= 20 and abs(p["dur"]-cur["dur"]) <= 20]
         if prev_annual and prior_ytd and cur["dur"] > 120:
             return cur["val"] + prev_annual[-1]["val"] - prior_ytd[-1]["val"], "ttm_ytd"
@@ -146,8 +154,8 @@ def ttm_value(entries, cumulative):
                 return cur["val"] + prev_annual[-1]["val"] - prior_ytd[-1]["val"], "ttm_ytd"
     if annual and (not ytd or annual[-1]["end"] >= ytd[-1]["end"]):
         return annual[-1]["val"], "jahr"
-    if annual:
-        return annual[-1]["val"], "jahr_veraltet"
+    # YTD neuer als Jahresanker, aber TTM nicht konstruierbar (Anker fehlt/alt):
+    # ehrlich kein Wert statt veraltetem Jahreswert als TTM.
     return None, "ttm_unvollstaendig"
 
 def latest_balance(entries):
