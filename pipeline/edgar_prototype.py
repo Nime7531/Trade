@@ -128,17 +128,26 @@ def ttm_value(entries, cumulative):
             return None, "ttm_unvollstaendig"
         if annual: return annual[-1]["val"], "jahr"
         return None, "kein_jahr"
-    # GuV: 4 Quartale (Dauer 60-120) mit unterschiedlichen end, neueste zuerst
-    quarters = {}
-    for p in periods:
-        if 60 <= p["dur"] <= 120:
-            if p["end"] not in quarters or p.get("filed","") > quarters[p["end"]].get("filed",""):
-                quarters[p["end"]] = p
-    qs = [quarters[k] for k in sorted(quarters)][-4:]
-    if len(qs) == 4 and (d(qs[-1]["end"]) - d(qs[0]["end"])).days <= 400:
-        return sum(q["val"] for q in qs), "ttm_4q"
+    # GuV-TTM wie Cashflow: GJ + YTD - Vorjahres-YTD (Q4 wird nicht als Quartal getaggt!)
     annual = [p for p in periods if p["dur"] >= 300]
-    if annual: return annual[-1]["val"], "jahr"
+    # YTD-Kandidaten: Dauer 60-300, Start am GJ-Beginn (nahe annual-Start oder Quartalsraster)
+    ytd = [p for p in periods if 60 <= p["dur"] < 300]
+    if ytd and (not annual or ytd[-1]["end"] > annual[-1]["end"]):
+        latest = ytd[-1]["end"]
+        cur = max((p for p in ytd if p["end"] == latest), key=lambda p: p["dur"])
+        # cur muss YTD sein: Dauer >120 (Halbjahr/9M) oder Q1 mit GJ-Start
+        prev_annual = [p for p in annual if p["end"] < cur["end"]]
+        prior_ytd = [p for p in ytd if abs((d(cur["end"])-d(p["end"])).days-365) <= 20 and abs(p["dur"]-cur["dur"]) <= 20]
+        if prev_annual and prior_ytd and cur["dur"] > 120:
+            return cur["val"] + prev_annual[-1]["val"] - prior_ytd[-1]["val"], "ttm_ytd"
+        if prev_annual and prior_ytd and cur["dur"] <= 120:
+            # Q1: nur wenn cur am GJ-Beginn startet (Start kurz nach prev_annual-Ende)
+            if abs((d(cur["start"]) - d(prev_annual[-1]["end"])).days) <= 10:
+                return cur["val"] + prev_annual[-1]["val"] - prior_ytd[-1]["val"], "ttm_ytd"
+    if annual and (not ytd or annual[-1]["end"] >= ytd[-1]["end"]):
+        return annual[-1]["val"], "jahr"
+    if annual:
+        return annual[-1]["val"], "jahr_veraltet"
     return None, "ttm_unvollstaendig"
 
 def latest_balance(entries):
