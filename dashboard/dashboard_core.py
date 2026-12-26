@@ -1,28 +1,41 @@
-"""dashboard_core.py – Reine Daten-, Formatierungs- & Chart-Logik fuer Trade Dashboard (MVP v2).
+"""dashboard_core.py / dashboard_core_v2_1.py – Reine Daten-, Formatierungs-, Chart- & Live-Quote-Logik (MVP v2.1).
 
-Strikt getrennt von Streamlit (UI liegt in trade_dashboard_app.py), damit alle
+Strikt getrennt von Streamlit (UI liegt in trade_dashboard_app_v2_1.py), damit alle
 Funktionen lokal per pytest / Python importiert und unit-getestet werden koennen.
+Nach Uebernahme ins Repo kann diese Datei einfach als `dashboard_core.py` gespeichert werden.
 
 Prinzipien:
 - Keine gefaelschten Kurse: load_prices_for_ticker() liefert bei fehlender Kursquelle
   ein leeres DataFrame mit Grundcode 'missing_price'.
-- Grundcode-Formatter liest metric_definitions_v1.yaml (+ optionales v1.1 Addendum),
-  inkl. vollstaendigem eingebautem Fallback fuer alle Grundcodes.
-- Provenienz-Disziplin: fehlende Herkunftsfelder werden ehrlich als
-  'im Prototyp nicht exportiert' markiert (nie erfunden).
-- Lightweight Charts Attribution-Logo bleibt strikt AN (Apache-2.0-Bedingung).
+- Live-Kurse (v2.1): Finnhub REST /quote (US) + Sparcero last-prices per ISIN+MIC (EU).
+  API-Keys werden ausschliesslich aus FINNHUB_API_KEY und SPARCERO_API_KEY gelesen,
+  niemals hardcoded, niemals geloggt und in Fehlermeldungen geschwaerzt.
+- Sicherheit Sparcero-Endpoint: Weil in diesem Stand keine verifizierte Sparcero-Base-URL
+  hinterlegt war, bleibt SPARCERO_BASE_URL leer (kein Versand des Keys an geratene Domains).
+  Bei fehlender URL liefert der Client ehrlich 'api_endpoint_unconfigured'.
+- Grundcode-Formatter liest metric_definitions_v1_2.yaml (Fallback: v1 + v1.1 Addendum),
+  inkl. eingebautem Fallback fuer alle Grundcodes.
+- Attribution: "Data by Sparcero" fuer EU-Live-Kurse, TradingView attributionLogo: true
+  fuer Lightweight Charts (Apache-2.0-Bedingung).
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import math
 import os
 import re
-from datetime import date, timedelta
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -40,13 +53,35 @@ except ImportError:
 
 
 # ============================================================
-# Konstanten & eingebaute Fallbacks (aus metric_definitions_v1.yaml + v1.1)
+# Konstanten & eingebaute Fallbacks (v1.0 / v1.1 / v1.2 + v2.1 Live)
 # ============================================================
-SCHEMA_VERSION = "2.0.0"
-DEFAULT_FORMULA_VERSION = "v1.0"
+SCHEMA_VERSION = "2.1.0"
+DEFAULT_FORMULA_VERSION = "v1.2"
 
 # Empfehlung fuer Produktivbetrieb: exaktes v5.x-Bundle lokal unter static/ ablegen.
 LWC_CDN_URL = "https://unpkg.com/lightweight-charts@5.0.0/dist/lightweight-charts.standalone.production.js"
+
+# Live-Quote Konstanten (Keys NUR in Env-Vars!)
+ENV_FINNHUB_API_KEY = "FINNHUB_API_KEY"
+ENV_FINNHUB_BASE_URL = "FINNHUB_BASE_URL"
+ENV_SPARCERO_API_KEY = "SPARCERO_API_KEY"
+ENV_SPARCERO_BASE_URL = "SPARCERO_BASE_URL"
+ENV_SPARCERO_LAST_PRICES_PATH = "SPARCERO_LAST_PRICES_PATH"
+ENV_SPARCERO_AUTH_HEADER = "SPARCERO_AUTH_HEADER"
+ENV_SPARCERO_AUTH_SCHEME = "SPARCERO_AUTH_SCHEME"
+ENV_SPARCERO_PARAM_ISIN = "SPARCERO_PARAM_ISIN"
+ENV_SPARCERO_PARAM_MIC = "SPARCERO_PARAM_MIC"
+ENV_SPARCERO_USE_POST = "SPARCERO_USE_POST"
+ENV_LIVE_TTL_US = "LIVE_QUOTE_TTL_US_SEC"
+ENV_LIVE_TTL_EU = "LIVE_QUOTE_TTL_EU_SEC"
+ENV_LIVE_TTL_ERROR = "LIVE_QUOTE_ERROR_TTL_SEC"
+
+FINNHUB_DEFAULT_BASE_URL = "https://finnhub.io/api/v1"
+FINNHUB_ATTRIBUTION = "Data by Finnhub"
+SPARCERO_ATTRIBUTION = "Data by Sparcero"
+EU_DELAY_MINUTES = 15
+EU_DELAY_NOTICE_DE = "EU: 15 Min. verzögert"
+US_DELAY_NOTICE_DE = "US: Echtzeit / API-Zeitstempel"
 
 # Steuer-/Domizil-Conduits: ISIN-Praefix != automatisch Heimatboerse!
 CONDUIT_ISIN_PREFIXES = {"IE", "LU", "JE", "GG", "IM", "KY", "BM", "VG", "CY", "NL"}
@@ -62,7 +97,7 @@ SUBCURRENCY_MAP: Dict[str, Tuple[str, float]] = {
     "ZAC": ("ZAR", 0.01),
 }
 
-# Banken-/Versicherungs-/REIT-Ausschluesse (identisch zu metric_definitions_v1.yaml)
+# Banken-/Versicherungs-/REIT-Ausschluesse (identisch zu metric_definitions)
 DEFAULT_SECTOR_PROFILES: Dict[str, Dict[str, Any]] = {
     "bank": {
         "label_de": "Banken",
@@ -91,7 +126,6 @@ DEFAULT_SECTOR_PROFILES: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# Bekannte Anker-Sektor-Zuordnungen als Fallback (wenn SIC nicht in anker_kennzahlen.csv steht)
 ANCHOR_SECTOR_PROFILE_HINTS: Dict[str, str] = {
     "JPM": "bank",
     "CFR": "bank",
@@ -101,7 +135,7 @@ ANCHOR_SECTOR_PROFILE_HINTS: Dict[str, str] = {
     "UNH": "health_insurer",
 }
 
-# Eingebauter Fallback fuer alle 27 Grundcodes aus v1.0 + 3 aus v1.1 Addendum
+# Grundcodes: 27 (v1.0) + 3 (v1.1) + 12 (v2.1 live_market)
 DEFAULT_REASON_CODES: Dict[str, Dict[str, str]] = {
     "ok": {"label_de": "OK", "ui_display": "", "severity": "ok", "category": "status", "description": "Wert plausibel und vollstaendig berechnet."},
     "missing_cik": {"label_de": "Ohne CIK", "ui_display": "n.v.", "severity": "warn", "category": "master_data", "description": "Kein SEC-CIK zugeordnet (z. B. Nicht-US-Titel oder FDIC-Bank ohne Holding)."},
@@ -109,7 +143,7 @@ DEFAULT_REASON_CODES: Dict[str, Dict[str, str]] = {
     "missing_tag": {"label_de": "Tag fehlt", "ui_display": "n.v.", "severity": "info", "category": "mapping", "description": "Keines der priorisierten XBRL-Tags im Filing gefunden."},
     "missing_period": {"label_de": "Periode fehlt", "ui_display": "n.v.", "severity": "warn", "category": "period", "description": "Kein gueltiger Periodenkontext im erlaubten Tagesfenster."},
     "missing_input": {"label_de": "Eingangswert fehlt", "ui_display": "n.v.", "severity": "info", "category": "calc", "description": "Mindestens ein benoetigter Bestandteil der Formel fehlt."},
-    "missing_price": {"label_de": "Kurs fehlt", "ui_display": "n.v.", "severity": "warn", "category": "market", "description": "Kein Schlusskurs fuer den Stichtag vorhanden (Kursquelle noch nicht angebunden)."},
+    "missing_price": {"label_de": "Kurs fehlt", "ui_display": "n.v.", "severity": "warn", "category": "market", "description": "Kein Schlusskurs fuer den Stichtag vorhanden (EOD-Kursquelle noch nicht angebunden)."},
     "stale_price": {"label_de": "Kurs veraltet", "ui_display": "ALT", "severity": "warn", "category": "market", "description": "Letzter Schlusskurs aelter als 1 Handelstag."},
     "missing_fx_rate": {"label_de": "FX-Kurs fehlt", "ui_display": "n.v.", "severity": "warn", "category": "currency", "description": "Kein Wechselkurs in fx_rates fuer Waehrungsumrechnung vorhanden."},
     "insufficient_history_new_cik": {"label_de": "Neue CIK / zu kurz", "ui_display": "n.v.", "severity": "warn", "category": "period", "description": "Neue Holding-/Reorg-CIK ohne Vorjahreshistorie (z. B. XOM 2026); predecessor_cik pruefen."},
@@ -134,10 +168,26 @@ DEFAULT_REASON_CODES: Dict[str, Dict[str, str]] = {
     "source_tag_unapproved": {"label_de": "Tag ungeprueft", "ui_display": "Tag?", "severity": "warn", "category": "mapping", "description": "Neuer XBRL-Tag noch nicht in tag_governance freigegeben."},
     "delisted_no_data": {"label_de": "Delisted ohne Daten", "ui_display": "DEL", "severity": "muted", "category": "master_data", "description": "Wertpapier delisted; keine aktiven Kurse mehr."},
     "unit_mismatch": {"label_de": "Einheiten-Mismatch", "ui_display": "Unit!", "severity": "error", "category": "quality", "description": "Unerwartete Einheit im Rohfakt (z. B. shares statt USD)."},
+    # v2.1 Live-Quote Grundcodes (Finnhub / Sparcero)
+    "api_key_missing": {"label_de": "API-Key fehlt", "ui_display": "KEY?", "severity": "warn", "category": "live_market", "description": "Umgebungsvariable FINNHUB_API_KEY oder SPARCERO_API_KEY ist nicht gesetzt."},
+    "api_endpoint_unconfigured": {"label_de": "Endpoint nicht konfiguriert", "ui_display": "CFG?", "severity": "warn", "category": "live_market", "description": "SPARCERO_BASE_URL ist leer. Aus Sicherheitsgruenden wird der API-Key niemals an eine geratene URL gesendet."},
+    "api_rate_limit": {"label_de": "Rate-Limit (429)", "ui_display": "429", "severity": "warn", "category": "live_market", "description": "API-Rate-Limit erreicht; bei vorhandenem Cache wird der letzte Stand als ALT ausgeliefert."},
+    "api_auth_error": {"label_de": "Auth-Fehler (401/403)", "ui_display": "AUTH!", "severity": "error", "category": "live_market", "description": "API-Key ungueltig, abgelaufen oder ohne Berechtigung fuer diesen Markt."},
+    "api_timeout": {"label_de": "API-Timeout", "ui_display": "TIME", "severity": "warn", "category": "live_market", "description": "Zeitueberschreitung beim Live-Quote-Abruf."},
+    "api_network_error": {"label_de": "Netzwerkfehler", "ui_display": "NET!", "severity": "warn", "category": "live_market", "description": "Keine Verbindung zum Live-Anbieter oder TLS-/DNS-Fehler."},
+    "api_http_error": {"label_de": "HTTP-Fehler", "ui_display": "HTTP!", "severity": "error", "category": "live_market", "description": "Unerwarteter HTTP-Statuscode vom Live-Anbieter (z. B. 404/5xx)."},
+    "api_parse_error": {"label_de": "Antwortformat ungueltig", "ui_display": "JSON!", "severity": "error", "category": "live_market", "description": "Antwort des Live-Anbieters konnte nicht als erwartetes Quote-JSON gelesen werden."},
+    "quote_not_found": {"label_de": "Kein Live-Kurs", "ui_display": "n.v.", "severity": "warn", "category": "live_market", "description": "Anbieter meldet keinen gueltigen Live-Kurs (z. B. Finnhub c=0/t=0 oder leere Sparcero-Antwort)."},
+    "invalid_identifier": {"label_de": "ISIN/MIC ungueltig", "ui_display": "ID?", "severity": "warn", "category": "live_market", "description": "Fuer Sparcero EU-Abruf fehlen gueltige ISO-6166-ISIN oder 4-stelliger MIC."},
+    "stale_live_quote": {"label_de": "Live-Kurs veraltet", "ui_display": "ALT", "severity": "warn", "category": "live_market", "description": "Frischer Abruf fehlgeschlagen; zeige letzten gueltigen Cache-Stand."},
+    "unsupported_region_provider": {"label_de": "Kein Live-Anbieter", "ui_display": "n.v.", "severity": "info", "category": "live_market", "description": "Kein Live-Anbieter fuer diese Region/Identifikatoren zugeordnet."},
+}
+
+LIVE_MARKET_REASON_CODES = {
+    k: v for k, v in DEFAULT_REASON_CODES.items() if v.get("category") == "live_market"
 }
 
 SEVERITY_COLORS: Dict[str, Tuple[str, str]] = {
-    # severity -> (text_hex, bg_rgba)
     "ok": ("#10b981", "rgba(16, 185, 129, 0.14)"),
     "info": ("#38bdf8", "rgba(56, 189, 248, 0.14)"),
     "warn": ("#f59e0b", "rgba(245, 158, 11, 0.16)"),
@@ -166,6 +216,1071 @@ NON_EU_EUROPEAN_COUNTRIES = {"GB", "UK", "CH", "NO", "IS"}
 
 
 # ============================================================
+# Sicherheits-Helfer (Key-Redaktion & URL-Pruefung)
+# ============================================================
+def _redact_secret(text: str, secret: str) -> str:
+    msg = str(text or "")
+    if secret and len(secret) >= 4:
+        msg = msg.replace(secret, "***REDACTED***")
+        encoded = urllib.parse.quote(secret, safe="")
+        if encoded and encoded != secret:
+            msg = msg.replace(encoded, "***REDACTED***")
+    msg = re.sub(r"(?i)(token|api_?key|apikey)=([^&\s]+)", r"\1=***REDACTED***", msg)
+    return msg
+
+
+def _is_allowed_url_scheme(url: str) -> bool:
+    """Erlaubt HTTPS generell sowie HTTP ausschliesslich fuer localhost/127.0.0.1 (Mock-Tests)."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except Exception:
+        return False
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https":
+        return bool(host)
+    if scheme == "http" and host in ("127.0.0.1", "localhost"):
+        return True
+    return False
+
+
+def _env_int(name: str, default: int, min_val: int = 0, max_val: int = 86400) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+        return max(min_val, min(max_val, val))
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "ja", "on")
+
+
+def _utc_now_iso(ts: Optional[float] = None) -> str:
+    dt = datetime.fromtimestamp(time.time() if ts is None else ts, tz=timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_any_timestamp_to_utc_iso(raw_ts: Any) -> Optional[str]:
+    if raw_ts is None or (isinstance(raw_ts, float) and math.isnan(raw_ts)):
+        return None
+    if isinstance(raw_ts, (int, float)):
+        val = float(raw_ts)
+        if val <= 0:
+            return None
+        if val > 1e12:
+            val /= 1000.0
+        try:
+            dt = datetime.fromtimestamp(val, tz=timezone.utc)
+            return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OSError, OverflowError, ValueError):
+            return None
+    s = str(raw_ts).strip()
+    if not s:
+        return None
+    if re.match(r"^\d+(\.\d+)?$", s):
+        return _parse_any_timestamp_to_utc_iso(float(s))
+    try:
+        iso = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return s
+
+
+# ============================================================
+# Live-Quote Schema, Konfiguration & TTL-Cache (MVP v2.1)
+# ============================================================
+@dataclass
+class LiveQuote:
+    provider: str = ""
+    symbol_key: str = ""
+    ticker: str = ""
+    isin: str = ""
+    mic: str = ""
+    region_group: str = ""
+    price: Optional[float] = None
+    prev_close: Optional[float] = None
+    open_price: Optional[float] = None
+    high_price: Optional[float] = None
+    low_price: Optional[float] = None
+    change: Optional[float] = None
+    change_pct: Optional[float] = None  # Dezimalbruch (z. B. 0.0152 = +1,52 %)
+    currency: str = ""
+    currency_raw: str = ""
+    is_subcurrency_scaled: bool = False
+    quote_timestamp_utc: Optional[str] = None
+    fetched_at_utc: str = ""
+    delay_minutes: int = 0
+    delay_notice_de: str = ""
+    attribution: str = ""
+    source_endpoint: str = ""
+    reason_code: str = "quote_not_found"
+    error_detail: str = ""
+    from_cache: bool = False
+    cache_age_sec: float = 0.0
+    is_stale_cache: bool = False
+    is_mock: bool = False
+    data_origin: str = "ERROR"  # LIVE_API | CACHE_TTL | CACHE_STALE_FALLBACK | SYNTHETISCH_MOCK | ERROR
+
+    @property
+    def is_valid(self) -> bool:
+        return self.price is not None and math.isfinite(self.price) and self.price > 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    def copy(self, **updates: Any) -> "LiveQuote":
+        d = asdict(self)
+        d.update(updates)
+        return LiveQuote(**d)
+
+
+@dataclass
+class FinnhubConfig:
+    base_url: str = FINNHUB_DEFAULT_BASE_URL
+    timeout_sec: float = 8.0
+    env_key_name: str = ENV_FINNHUB_API_KEY
+    api_key_override: Optional[str] = field(default=None, repr=False)
+
+    @classmethod
+    def from_env(cls) -> "FinnhubConfig":
+        base = os.environ.get(ENV_FINNHUB_BASE_URL, FINNHUB_DEFAULT_BASE_URL).strip()
+        return cls(base_url=base.rstrip("/") or FINNHUB_DEFAULT_BASE_URL)
+
+    def resolve_api_key(self) -> str:
+        if self.api_key_override is not None:
+            return self.api_key_override.strip()
+        return os.environ.get(self.env_key_name, "").strip()
+
+
+@dataclass
+class SparceroConfig:
+    """Konfiguration fuer Sparcero last-prices (EU, ISIN+MIC).
+
+    WICHTIG: base_url ist bewusst standardmaessig leer (''). Trage deine im
+    Sparcero-Konto-Test verifizierte Basis-URL ueber SPARCERO_BASE_URL ein.
+    Solange sie leer ist, wird der API-Key nicht versendet.
+    """
+    base_url: str = ""
+    last_prices_path: str = "last-prices"
+    auth_header: str = "Authorization"
+    auth_scheme: str = "Bearer"  # leer lassen fuer rohen Header (z. B. X-API-Key: <key>)
+    param_isin: str = "isin"
+    param_mic: str = "mic"
+    use_post: bool = False
+    timeout_sec: float = 10.0
+    change_pct_is_percent_points: bool = True
+    env_key_name: str = ENV_SPARCERO_API_KEY
+    api_key_override: Optional[str] = field(default=None, repr=False)
+
+    @classmethod
+    def from_env(cls) -> "SparceroConfig":
+        return cls(
+            base_url=os.environ.get(ENV_SPARCERO_BASE_URL, "").strip().rstrip("/"),
+            last_prices_path=os.environ.get(ENV_SPARCERO_LAST_PRICES_PATH, "last-prices").strip().lstrip("/"),
+            auth_header=os.environ.get(ENV_SPARCERO_AUTH_HEADER, "Authorization").strip(),
+            auth_scheme=os.environ.get(ENV_SPARCERO_AUTH_SCHEME, "Bearer").strip(),
+            param_isin=os.environ.get(ENV_SPARCERO_PARAM_ISIN, "isin").strip() or "isin",
+            param_mic=os.environ.get(ENV_SPARCERO_PARAM_MIC, "mic").strip() or "mic",
+            use_post=_env_bool(ENV_SPARCERO_USE_POST, False),
+        )
+
+    def resolve_api_key(self) -> str:
+        if self.api_key_override is not None:
+            return self.api_key_override.strip()
+        return os.environ.get(self.env_key_name, "").strip()
+
+    @property
+    def is_endpoint_configured(self) -> bool:
+        return bool(self.base_url and self.last_prices_path)
+
+    @property
+    def full_last_prices_url(self) -> str:
+        if not self.is_endpoint_configured:
+            return ""
+        return f"{self.base_url.rstrip('/')}/{self.last_prices_path.lstrip('/')}"
+
+
+class QuoteCache:
+    """Thread-sicherer In-Memory-TTL-Cache mit Stale-Fallback und Negativ-Caching."""
+
+    def __init__(
+        self,
+        max_entries: int = 500,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._max_entries = max(10, int(max_entries))
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._store: Dict[str, Tuple[float, float, LiveQuote]] = {}
+        self._last_good: Dict[str, Tuple[float, LiveQuote]] = {}
+        self._hits = 0
+        self._misses = 0
+        self._stale_serves = 0
+
+    def get(self, key: str) -> Optional[LiveQuote]:
+        now = self._clock()
+        with self._lock:
+            item = self._store.get(key)
+            if item is None:
+                self._misses += 1
+                return None
+            stored_at, ttl, quote = item
+            age = max(0.0, now - stored_at)
+            if age <= ttl:
+                self._hits += 1
+                return quote.copy(
+                    from_cache=True,
+                    cache_age_sec=round(age, 1),
+                    is_stale_cache=quote.is_stale_cache,
+                    data_origin="SYNTHETISCH_MOCK" if quote.is_mock else (quote.data_origin if quote.is_stale_cache else ("CACHE_TTL" if quote.is_valid else "ERROR")),
+                )
+            self._misses += 1
+            return None
+
+    def get_last_good(self, key: str) -> Optional[LiveQuote]:
+        now = self._clock()
+        with self._lock:
+            item = self._last_good.get(key)
+            if item is None:
+                return None
+            stored_at, quote = item
+            age = max(0.0, now - stored_at)
+            self._stale_serves += 1
+            return quote.copy(
+                from_cache=True,
+                cache_age_sec=round(age, 1),
+                is_stale_cache=True,
+                data_origin="SYNTHETISCH_MOCK" if quote.is_mock else "CACHE_STALE_FALLBACK",
+            )
+
+    def set(self, key: str, quote: LiveQuote, ttl_sec: float) -> None:
+        now = self._clock()
+        with self._lock:
+            if len(self._store) >= self._max_entries and key not in self._store:
+                oldest_key = min(self._store.items(), key=lambda kv: kv[1][0])[0]
+                self._store.pop(oldest_key, None)
+            self._store[key] = (now, max(0.0, float(ttl_sec)), quote.copy())
+            if quote.is_valid and not quote.is_stale_cache:
+                if len(self._last_good) >= self._max_entries and key not in self._last_good:
+                    oldest_g = min(self._last_good.items(), key=lambda kv: kv[1][0])[0]
+                    self._last_good.pop(oldest_g, None)
+                self._last_good[key] = (now, quote.copy())
+
+    def clear(self) -> None:
+        with self._lock:
+            self._store.clear()
+            self._last_good.clear()
+            self._hits = 0
+            self._misses = 0
+            self._stale_serves = 0
+
+    def stats(self) -> Dict[str, int]:
+        with self._lock:
+            return {
+                "entries": len(self._store),
+                "last_good_entries": len(self._last_good),
+                "hits": self._hits,
+                "misses": self._misses,
+                "stale_serves": self._stale_serves,
+            }
+
+
+def _default_http_json_request(
+    url: str,
+    headers: Optional[Dict[str, str]] = None,
+    method: str = "GET",
+    body_bytes: Optional[bytes] = None,
+    timeout_sec: float = 8.0,
+) -> Tuple[int, Any]:
+    if not _is_allowed_url_scheme(url):
+        raise ValueError("Nur HTTPS-URLs erlaubt (HTTP nur fuer localhost/127.0.0.1 in Tests).")
+    req = urllib.request.Request(
+        url=url,
+        data=body_bytes,
+        headers={"Accept": "application/json", "User-Agent": "TradeDashboard/2.1", **(headers or {})},
+        method=method.upper(),
+    )
+    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        status = int(getattr(resp, "status", resp.getcode()))
+        raw = resp.read().decode("utf-8", errors="replace")
+        return status, json.loads(raw)
+
+
+def _map_http_status_to_reason(code: int) -> str:
+    if code in (401, 403):
+        return "api_auth_error"
+    if code == 429:
+        return "api_rate_limit"
+    if code == 404:
+        return "quote_not_found"
+    return "api_http_error"
+
+
+def _is_transient_reason(rc: str) -> bool:
+    return rc in ("api_rate_limit", "api_timeout", "api_network_error", "api_http_error")
+
+
+def _safe_float_strict(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, str) and val.strip() == "":
+        return None
+    try:
+        num = float(val)
+        return num if math.isfinite(num) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _pick_first_present(d: Dict[str, Any], aliases: List[str]) -> Any:
+    for k in aliases:
+        if k in d and d[k] is not None and str(d[k]).strip() != "":
+            return d[k]
+    return None
+
+
+def _finalize_change(
+    price: Optional[float],
+    prev_close: Optional[float],
+    raw_change: Optional[float],
+    raw_change_pct: Optional[float],
+    pct_is_percent_points: bool = True,
+) -> Tuple[Optional[float], Optional[float]]:
+    ch = raw_change
+    ch_pct = raw_change_pct
+    if ch is None and price is not None and prev_close is not None:
+        ch = round(price - prev_close, 6)
+    if price is not None and prev_close is not None and prev_close > 0:
+        ch_pct = (price - prev_close) / prev_close
+    elif ch_pct is not None and pct_is_percent_points:
+        ch_pct = ch_pct / 100.0
+    return ch, ch_pct
+
+
+def parse_finnhub_quote_payload(
+    payload: Any,
+    symbol: str,
+    symbol_key: str,
+    fetched_at_utc: str,
+    currency: str = "USD",
+) -> LiveQuote:
+    sym = symbol.strip().upper()
+    base = dict(
+        provider="finnhub",
+        symbol_key=symbol_key,
+        ticker=sym,
+        region_group="US",
+        currency=currency,
+        currency_raw=currency,
+        fetched_at_utc=fetched_at_utc,
+        delay_minutes=0,
+        delay_notice_de=US_DELAY_NOTICE_DE,
+        attribution=FINNHUB_ATTRIBUTION,
+        source_endpoint=f"{FINNHUB_DEFAULT_BASE_URL}/quote",
+    )
+    if not isinstance(payload, dict):
+        return LiveQuote(**base, reason_code="api_parse_error", error_detail="Unerwartetes JSON-Format (kein Objekt).")
+
+    c = _safe_float_strict(payload.get("c"))
+    d = _safe_float_strict(payload.get("d"))
+    dp = _safe_float_strict(payload.get("dp"))
+    h = _safe_float_strict(payload.get("h"))
+    l = _safe_float_strict(payload.get("l"))
+    o = _safe_float_strict(payload.get("o"))
+    pc = _safe_float_strict(payload.get("pc"))
+    t_raw = payload.get("t")
+    q_ts = _parse_any_timestamp_to_utc_iso(t_raw)
+
+    if c is None or c <= 0 or ((pc is None or pc <= 0) and q_ts is None):
+        return LiveQuote(
+            **base,
+            reason_code="quote_not_found",
+            error_detail=f"Finnhub lieferte keinen gueltigen Kurs fuer {sym} (c={c}, t={t_raw}).",
+        )
+
+    ch, ch_pct = _finalize_change(c, pc, d, dp, pct_is_percent_points=True)
+    return LiveQuote(
+        **base,
+        price=c,
+        prev_close=pc if (pc is not None and pc > 0) else None,
+        open_price=o if (o is not None and o > 0) else None,
+        high_price=h if (h is not None and h > 0) else None,
+        low_price=l if (l is not None and l > 0) else None,
+        change=ch,
+        change_pct=ch_pct,
+        quote_timestamp_utc=q_ts,
+        reason_code="ok",
+        data_origin="LIVE_API",
+    )
+
+
+def parse_sparcero_last_price_payload(
+    payload: Any,
+    isin: str,
+    mic: str,
+    ticker: str,
+    region_group: str,
+    symbol_key: str,
+    fetched_at_utc: str,
+    currency_hint: str = "",
+    pct_is_percent_points: bool = True,
+    source_endpoint: str = "sparcero:last-prices",
+) -> LiveQuote:
+    isin_u = (isin or "").strip().upper()
+    mic_u = (mic or "").strip().upper()
+    base = dict(
+        provider="sparcero",
+        symbol_key=symbol_key,
+        ticker=(ticker or "").strip().upper(),
+        isin=isin_u,
+        mic=mic_u,
+        region_group=region_group or "EU",
+        fetched_at_utc=fetched_at_utc,
+        delay_minutes=EU_DELAY_MINUTES,
+        delay_notice_de=EU_DELAY_NOTICE_DE,
+        attribution=SPARCERO_ATTRIBUTION,
+        source_endpoint=source_endpoint,
+    )
+
+    records: List[Dict[str, Any]] = []
+    if isinstance(payload, list):
+        records = [x for x in payload if isinstance(x, dict)]
+    elif isinstance(payload, dict):
+        for container_key in ("data", "results", "prices", "items", "quotes", "last_prices"):
+            if container_key in payload:
+                inner = payload[container_key]
+                if isinstance(inner, list):
+                    records = [x for x in inner if isinstance(x, dict)]
+                    break
+                if isinstance(inner, dict):
+                    records = [inner]
+                    break
+        if not records and _pick_first_present(payload, ["price", "last_price", "lastPrice", "last", "close", "c"]) is not None:
+            records = [payload]
+        elif not records and any(k in payload for k in ("data", "results", "prices", "items", "quotes", "last_prices")):
+            return LiveQuote(**base, reason_code="quote_not_found", error_detail=f"Sparcero lieferte leere Trefferliste fuer {isin_u}/{mic_u}.")
+        elif not records:
+            return LiveQuote(**base, reason_code="api_parse_error", error_detail="Sparcero-JSON enthielt kein bekanntes Preisfeld (Feld-Mapping pruefen).")
+    else:
+        return LiveQuote(**base, reason_code="api_parse_error", error_detail="Unerwartetes Sparcero-JSON-Format.")
+
+    if not records:
+        return LiveQuote(**base, reason_code="quote_not_found", error_detail=f"Kein Datensatz fuer {isin_u}/{mic_u}.")
+
+    chosen: Optional[Dict[str, Any]] = None
+    for rec in records:
+        r_isin = str(_pick_first_present(rec, ["isin", "ISIN"]) or "").strip().upper()
+        r_mic = str(_pick_first_present(rec, ["mic", "MIC", "exchange_mic", "market"]) or "").strip().upper()
+        if r_isin == isin_u and r_mic == mic_u:
+            chosen = rec
+            break
+    if chosen is None:
+        for rec in records:
+            r_isin = str(_pick_first_present(rec, ["isin", "ISIN"]) or "").strip().upper()
+            if r_isin == isin_u:
+                chosen = rec
+                break
+    if chosen is None:
+        chosen = records[0]
+
+    raw_price = _safe_float_strict(_pick_first_present(chosen, ["price", "last_price", "lastPrice", "last", "close", "c"]))
+    if raw_price is None or raw_price <= 0:
+        return LiveQuote(**base, reason_code="quote_not_found", error_detail=f"Sparcero meldete keinen positiven Preis fuer {isin_u}/{mic_u}.")
+
+    raw_prev = _safe_float_strict(_pick_first_present(chosen, ["previous_close", "previousClose", "prev_close", "prevClose", "close_prev", "pc"]))
+    raw_open = _safe_float_strict(_pick_first_present(chosen, ["open", "open_price", "openPrice", "o"]))
+    raw_high = _safe_float_strict(_pick_first_present(chosen, ["high", "high_price", "highPrice", "h"]))
+    raw_low = _safe_float_strict(_pick_first_present(chosen, ["low", "low_price", "lowPrice", "l"]))
+    raw_ch = _safe_float_strict(_pick_first_present(chosen, ["change", "abs_change", "price_change", "d"]))
+    raw_ch_pct = _safe_float_strict(_pick_first_present(chosen, ["change_pct", "changePercent", "change_percent", "pct_change", "dp"]))
+    raw_curr = str(_pick_first_present(chosen, ["currency", "ccy", "curr"]) or currency_hint or "").strip()
+    raw_ts = _pick_first_present(chosen, ["timestamp", "quote_time", "quoteTime", "as_of", "asOf", "datetime", "updated_at", "time", "date", "t"])
+
+    norm_curr, scale, is_sub = detect_subcurrency(raw_curr)
+    if is_sub:
+        raw_price *= scale
+        raw_prev = raw_prev * scale if raw_prev is not None else None
+        raw_open = raw_open * scale if raw_open is not None else None
+        raw_high = raw_high * scale if raw_high is not None else None
+        raw_low = raw_low * scale if raw_low is not None else None
+        raw_ch = raw_ch * scale if raw_ch is not None else None
+
+    ch, ch_pct = _finalize_change(raw_price, raw_prev, raw_ch, raw_ch_pct, pct_is_percent_points=pct_is_percent_points)
+    return LiveQuote(
+        **base,
+        price=raw_price,
+        prev_close=raw_prev if (raw_prev is not None and raw_prev > 0) else None,
+        open_price=raw_open if (raw_open is not None and raw_open > 0) else None,
+        high_price=raw_high if (raw_high is not None and raw_high > 0) else None,
+        low_price=raw_low if (raw_low is not None and raw_low > 0) else None,
+        change=ch,
+        change_pct=ch_pct,
+        currency=norm_curr,
+        currency_raw=raw_curr,
+        is_subcurrency_scaled=is_sub,
+        quote_timestamp_utc=_parse_any_timestamp_to_utc_iso(raw_ts),
+        reason_code="ok",
+        data_origin="LIVE_API",
+    )
+
+
+class FinnhubClient:
+    """Client fuer Finnhub REST /quote (US-Aktien/ETFs)."""
+
+    def __init__(
+        self,
+        config: Optional[FinnhubConfig] = None,
+        http_fn: Callable[..., Tuple[int, Any]] = _default_http_json_request,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.config = config or FinnhubConfig.from_env()
+        self._http_fn = http_fn
+        self._clock = clock
+
+    def fetch_quote(self, symbol: str, currency_hint: str = "USD") -> LiveQuote:
+        sym = (symbol or "").strip().upper()
+        sym_key = f"US:{sym}"
+        now_iso = _utc_now_iso(self._clock())
+        base_err = dict(
+            provider="finnhub",
+            symbol_key=sym_key,
+            ticker=sym,
+            region_group="US",
+            currency=currency_hint or "USD",
+            fetched_at_utc=now_iso,
+            delay_minutes=0,
+            delay_notice_de=US_DELAY_NOTICE_DE,
+            attribution=FINNHUB_ATTRIBUTION,
+            source_endpoint=f"{self.config.base_url.rstrip('/')}/quote",
+            data_origin="ERROR",
+        )
+        if not sym:
+            return LiveQuote(**base_err, reason_code="invalid_identifier", error_detail="US-Ticker ist leer.")
+
+        api_key = self.config.resolve_api_key()
+        if not api_key:
+            return LiveQuote(
+                **base_err,
+                reason_code="api_key_missing",
+                error_detail=f"Umgebungsvariable {self.config.env_key_name} nicht gesetzt.",
+            )
+
+        url = f"{self.config.base_url.rstrip('/')}/quote?{urllib.parse.urlencode({'symbol': sym})}"
+        headers = {"X-Finnhub-Token": api_key}
+        try:
+            status, payload = self._http_fn(url=url, headers=headers, method="GET", timeout_sec=self.config.timeout_sec)
+        except urllib.error.HTTPError as exc:
+            rc = _map_http_status_to_reason(int(exc.code))
+            return LiveQuote(**base_err, reason_code=rc, error_detail=_redact_secret(f"Finnhub HTTP {exc.code}", api_key))
+        except (TimeoutError, urllib.error.URLError) as exc:
+            is_to = isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+            rc = "api_timeout" if is_to else "api_network_error"
+            return LiveQuote(**base_err, reason_code=rc, error_detail=_redact_secret(str(exc), api_key))
+        except json.JSONDecodeError as exc:
+            return LiveQuote(**base_err, reason_code="api_parse_error", error_detail=_redact_secret(f"Ungueltiges JSON: {exc}", api_key))
+        except Exception as exc:
+            return LiveQuote(**base_err, reason_code="api_network_error", error_detail=_redact_secret(str(exc), api_key))
+
+        if status != 200:
+            return LiveQuote(**base_err, reason_code=_map_http_status_to_reason(status), error_detail=f"Finnhub HTTP {status}")
+
+        q = parse_finnhub_quote_payload(payload, sym, sym_key, now_iso, currency=currency_hint or "USD")
+        return q.copy(source_endpoint=f"{self.config.base_url.rstrip('/')}/quote")
+
+
+class SparceroClient:
+    """Client fuer Sparcero last-prices (EU/EEA/UK/CH per ISIN + MIC)."""
+
+    def __init__(
+        self,
+        config: Optional[SparceroConfig] = None,
+        http_fn: Callable[..., Tuple[int, Any]] = _default_http_json_request,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.config = config or SparceroConfig.from_env()
+        self._http_fn = http_fn
+        self._clock = clock
+
+    def fetch_last_price(
+        self,
+        isin: str,
+        mic: str,
+        ticker: str = "",
+        region_group: str = "EU",
+        currency_hint: str = "",
+    ) -> LiveQuote:
+        isin_u = (isin or "").strip().upper()
+        mic_u = (mic or "").strip().upper()
+        sym_key = f"EU:{isin_u}:{mic_u}"
+        now_iso = _utc_now_iso(self._clock())
+        ep_display = self.config.full_last_prices_url or "sparcero:last-prices (SPARCERO_BASE_URL leer)"
+        base_err = dict(
+            provider="sparcero",
+            symbol_key=sym_key,
+            ticker=(ticker or "").strip().upper(),
+            isin=isin_u,
+            mic=mic_u,
+            region_group=region_group or "EU",
+            currency=currency_hint,
+            fetched_at_utc=now_iso,
+            delay_minutes=EU_DELAY_MINUTES,
+            delay_notice_de=EU_DELAY_NOTICE_DE,
+            attribution=SPARCERO_ATTRIBUTION,
+            source_endpoint=ep_display,
+            data_origin="ERROR",
+        )
+        if not validate_isin(isin_u) or not re.match(r"^[A-Z0-9]{4}$", mic_u):
+            return LiveQuote(
+                **base_err,
+                reason_code="invalid_identifier",
+                error_detail=f"Ungueltige ISIN/MIC fuer Sparcero (isin={isin_u or '(leer)'}, mic={mic_u or '(leer)'}).",
+            )
+
+        api_key = self.config.resolve_api_key()
+        if not api_key:
+            return LiveQuote(
+                **base_err,
+                reason_code="api_key_missing",
+                error_detail=f"Umgebungsvariable {self.config.env_key_name} nicht gesetzt.",
+            )
+
+        if not self.config.is_endpoint_configured:
+            return LiveQuote(
+                **base_err,
+                reason_code="api_endpoint_unconfigured",
+                error_detail=(
+                    f"Umgebungsvariable {ENV_SPARCERO_BASE_URL} nicht gesetzt "
+                    "(Sicherheit: API-Key wird nicht an unbestaetigte URL gesendet)."
+                ),
+            )
+
+        auth_val = f"{self.config.auth_scheme} {api_key}".strip() if self.config.auth_scheme else api_key
+        headers = {self.config.auth_header: auth_val}
+        base_url = self.config.full_last_prices_url
+
+        try:
+            if self.config.use_post:
+                body = json.dumps({self.config.param_isin: isin_u, self.config.param_mic: mic_u}).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+                status, payload = self._http_fn(url=base_url, headers=headers, method="POST", body_bytes=body, timeout_sec=self.config.timeout_sec)
+            else:
+                query = urllib.parse.urlencode({self.config.param_isin: isin_u, self.config.param_mic: mic_u})
+                url = f"{base_url}?{query}"
+                status, payload = self._http_fn(url=url, headers=headers, method="GET", timeout_sec=self.config.timeout_sec)
+        except urllib.error.HTTPError as exc:
+            rc = _map_http_status_to_reason(int(exc.code))
+            return LiveQuote(**base_err, reason_code=rc, error_detail=_redact_secret(f"Sparcero HTTP {exc.code}", api_key))
+        except (TimeoutError, urllib.error.URLError) as exc:
+            is_to = isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+            rc = "api_timeout" if is_to else "api_network_error"
+            return LiveQuote(**base_err, reason_code=rc, error_detail=_redact_secret(str(exc), api_key))
+        except json.JSONDecodeError as exc:
+            return LiveQuote(**base_err, reason_code="api_parse_error", error_detail=_redact_secret(f"Ungueltiges JSON: {exc}", api_key))
+        except Exception as exc:
+            return LiveQuote(**base_err, reason_code="api_network_error", error_detail=_redact_secret(str(exc), api_key))
+
+        if status != 200:
+            return LiveQuote(**base_err, reason_code=_map_http_status_to_reason(status), error_detail=f"Sparcero HTTP {status}")
+
+        return parse_sparcero_last_price_payload(
+            payload=payload,
+            isin=isin_u,
+            mic=mic_u,
+            ticker=ticker,
+            region_group=region_group,
+            symbol_key=sym_key,
+            fetched_at_utc=now_iso,
+            currency_hint=currency_hint,
+            pct_is_percent_points=self.config.change_pct_is_percent_points,
+            source_endpoint=ep_display,
+        )
+
+
+def build_mock_live_quote(
+    ticker: str = "",
+    isin: str = "",
+    mic: str = "",
+    region_group: str = "US",
+    currency_hint: str = "",
+    clock: Callable[[], float] = time.time,
+) -> LiveQuote:
+    """Erzeugt deterministische SYNTHETISCH_MOCK-Quotes NUR fuer UI-/Unit-Tests (nie echte Kurse!)."""
+    now_ts = clock()
+    reg = (region_group or ("EU" if isin and mic else "US")).upper()
+    seed_src = f"{reg}:{ticker}:{isin}:{mic}"
+    digest = hashlib.sha256(seed_src.encode("utf-8")).digest()
+    base_p = 40.0 + (digest[0] / 255.0) * 260.0
+    delta_pct = ((digest[1] / 255.0) - 0.48) * 0.06
+    price = round(base_p, 2)
+    prev_close = round(price / (1.0 + delta_pct), 2)
+    change = round(price - prev_close, 2)
+    actual_pct = (price - prev_close) / prev_close if prev_close > 0 else 0.0
+    is_eu = reg != "US"
+    q_ts = _utc_now_iso(now_ts - (EU_DELAY_MINUTES * 60 if is_eu else 0))
+    return LiveQuote(
+        provider="sparcero" if is_eu else "finnhub",
+        symbol_key=f"EU:{isin.upper()}:{mic.upper()}" if is_eu else f"US:{ticker.upper()}",
+        ticker=(ticker or "").strip().upper(),
+        isin=(isin or "").strip().upper(),
+        mic=(mic or "").strip().upper(),
+        region_group=reg,
+        price=price,
+        prev_close=prev_close,
+        open_price=round((price + prev_close) / 2.0, 2),
+        high_price=round(max(price, prev_close) * 1.012, 2),
+        low_price=round(min(price, prev_close) * 0.988, 2),
+        change=change,
+        change_pct=actual_pct,
+        currency=(currency_hint or ("EUR" if is_eu else "USD")).upper(),
+        currency_raw=(currency_hint or ("EUR" if is_eu else "USD")).upper(),
+        quote_timestamp_utc=q_ts,
+        fetched_at_utc=_utc_now_iso(now_ts),
+        delay_minutes=EU_DELAY_MINUTES if is_eu else 0,
+        delay_notice_de=f"{EU_DELAY_NOTICE_DE} (MOCK)" if is_eu else f"{US_DELAY_NOTICE_DE} (MOCK)",
+        attribution=f"{SPARCERO_ATTRIBUTION} (MOCK)" if is_eu else f"{FINNHUB_ATTRIBUTION} (MOCK)",
+        source_endpoint="MOCK://SYNTHETISCH_TEST",
+        reason_code="ok",
+        error_detail="",
+        from_cache=False,
+        is_mock=True,
+        data_origin="SYNTHETISCH_MOCK",
+    )
+
+
+class LiveQuoteService:
+    """Routet US -> Finnhub und EU/UK/CH/EEA -> Sparcero, inkl. TTL-Cache & Stale-Fallback."""
+
+    def __init__(
+        self,
+        finnhub_client: Optional[FinnhubClient] = None,
+        sparcero_client: Optional[SparceroClient] = None,
+        cache: Optional[QuoteCache] = None,
+        ttl_us_sec: Optional[int] = None,
+        ttl_eu_sec: Optional[int] = None,
+        error_ttl_sec: Optional[int] = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._clock = clock
+        self.finnhub = finnhub_client or FinnhubClient(clock=clock)
+        self.sparcero = sparcero_client or SparceroClient(clock=clock)
+        self.cache = cache or QuoteCache(clock=clock)
+        self.ttl_us_sec = _env_int(ENV_LIVE_TTL_US, 60) if ttl_us_sec is None else int(ttl_us_sec)
+        self.ttl_eu_sec = _env_int(ENV_LIVE_TTL_EU, 300) if ttl_eu_sec is None else int(ttl_eu_sec)
+        self.error_ttl_sec = _env_int(ENV_LIVE_TTL_ERROR, 30) if error_ttl_sec is None else int(error_ttl_sec)
+
+    def provider_status(self) -> Dict[str, Any]:
+        return {
+            "finnhub_key_present": bool(self.finnhub.config.resolve_api_key()),
+            "finnhub_base_url": self.finnhub.config.base_url,
+            "sparcero_key_present": bool(self.sparcero.config.resolve_api_key()),
+            "sparcero_endpoint_configured": self.sparcero.config.is_endpoint_configured,
+            "sparcero_attribution": SPARCERO_ATTRIBUTION,
+            "eu_delay_minutes": EU_DELAY_MINUTES,
+            "ttl_us_sec": self.ttl_us_sec,
+            "ttl_eu_sec": self.ttl_eu_sec,
+            "error_ttl_sec": self.error_ttl_sec,
+            "cache_stats": self.cache.stats(),
+        }
+
+    def route_provider(
+        self,
+        ticker: str = "",
+        isin: str = "",
+        mic: str = "",
+        region_group: str = "",
+        exchange: str = "",
+    ) -> Tuple[str, str]:
+        reg = (region_group or "").strip().upper()
+        ex = (exchange or "").strip().upper()
+        t = (ticker or "").strip().upper()
+        isin_u = (isin or "").strip().upper()
+        mic_u = (mic or "").strip().upper()
+
+        if reg == "US" or ex in US_EXCHANGE_HINTS:
+            return ("finnhub", f"US:{t}") if t else ("none", "US:")
+        if reg in ("EU", "UK_NON_EU", "CH_NON_EU", "EEA_NON_EU"):
+            return ("sparcero", f"EU:{isin_u}:{mic_u}")
+        if isin_u and mic_u:
+            return ("sparcero", f"EU:{isin_u}:{mic_u}")
+        if t:
+            return ("finnhub", f"US:{t}")
+        return ("none", "")
+
+    def get_quote(
+        self,
+        ticker: str = "",
+        isin: str = "",
+        mic: str = "",
+        region_group: str = "",
+        exchange: str = "",
+        currency_hint: str = "",
+        force_refresh: bool = False,
+        mock_mode: bool = False,
+    ) -> LiveQuote:
+        provider, sym_key = self.route_provider(ticker, isin, mic, region_group, exchange)
+        if mock_mode:
+            mock_key = f"MOCK:{sym_key}"
+            if not force_refresh:
+                cached_m = self.cache.get(mock_key)
+                if cached_m is not None:
+                    return cached_m
+            mq = build_mock_live_quote(ticker=ticker, isin=isin, mic=mic, region_group=region_group, currency_hint=currency_hint, clock=self._clock)
+            self.cache.set(mock_key, mq, self.ttl_eu_sec if provider == "sparcero" else self.ttl_us_sec)
+            return mq
+
+        if provider == "none":
+            return LiveQuote(
+                provider="",
+                symbol_key=sym_key,
+                ticker=(ticker or "").strip().upper(),
+                isin=(isin or "").strip().upper(),
+                mic=(mic or "").strip().upper(),
+                region_group=region_group,
+                fetched_at_utc=_utc_now_iso(self._clock()),
+                reason_code="unsupported_region_provider",
+                error_detail="Kein Live-Anbieter fuer diese Kombination aus Region/Ticker/ISIN/MIC.",
+                data_origin="ERROR",
+            )
+
+        if not force_refresh:
+            cached = self.cache.get(sym_key)
+            if cached is not None:
+                return cached
+
+        if provider == "finnhub":
+            fresh = self.finnhub.fetch_quote(ticker, currency_hint=currency_hint or "USD")
+            ttl = self.ttl_us_sec
+        else:
+            fresh = self.sparcero.fetch_last_price(
+                isin=isin,
+                mic=mic,
+                ticker=ticker,
+                region_group=region_group or "EU",
+                currency_hint=currency_hint,
+            )
+            ttl = self.ttl_eu_sec
+
+        if fresh.is_valid:
+            self.cache.set(sym_key, fresh, ttl)
+            return fresh
+
+        if _is_transient_reason(fresh.reason_code):
+            stale = self.cache.get_last_good(sym_key)
+            if stale is not None:
+                stale_err = stale.copy(
+                    reason_code="stale_live_quote",
+                    error_detail=f"Frischer Abruf fehlgeschlagen ({fresh.reason_code}): {fresh.error_detail}",
+                )
+                self.cache.set(sym_key, stale_err, self.error_ttl_sec)
+                return stale_err
+
+        self.cache.set(sym_key, fresh, self.error_ttl_sec)
+        return fresh
+
+    def fetch_quotes_batch(
+        self,
+        instruments: List[Dict[str, Any]],
+        max_requests: int = 20,
+        force_refresh: bool = False,
+        mock_mode: bool = False,
+    ) -> List[LiveQuote]:
+        out: List[LiveQuote] = []
+        for item in instruments[: max(0, int(max_requests))]:
+            out.append(
+                self.get_quote(
+                    ticker=str(item.get("ticker") or ""),
+                    isin=str(item.get("isin") or ""),
+                    mic=str(item.get("mic") or ""),
+                    region_group=str(item.get("region_group") or item.get("_region_group") or ""),
+                    exchange=str(item.get("exchange") or ""),
+                    currency_hint=str(item.get("currency") or item.get("_currency_norm") or ""),
+                    force_refresh=force_refresh,
+                    mock_mode=mock_mode,
+                )
+            )
+        return out
+
+
+def select_cockpit_candidates(
+    uni: pd.DataFrame,
+    scores_df: Optional[pd.DataFrame] = None,
+    max_candidates: int = 8,
+) -> List[Dict[str, Any]]:
+    if scores_df is not None and not scores_df.empty and "total_score" in scores_df.columns:
+        work = scores_df.copy()
+        work["_score_num"] = pd.to_numeric(work["total_score"], errors="coerce")
+        if "veto_active" in work.columns:
+            work = work[~work["veto_active"].astype(str).str.lower().isin(["true", "1", "yes"])]
+        work = work.dropna(subset=["_score_num"]).sort_values("_score_num", ascending=False).head(max_candidates)
+        rows: List[Dict[str, Any]] = []
+        for r in work.to_dict("records"):
+            ticker = str(r.get("ticker") or "")
+            isin = str(r.get("isin") or "")
+            mic = str(r.get("mic") or "")
+            region = str(r.get("region_group") or r.get("_region_group") or "")
+            name = str(r.get("company_name") or ticker or isin)
+            if not uni.empty and (not isin or not mic or not region):
+                m = pd.DataFrame()
+                if isin:
+                    m = uni[uni["isin"].astype(str).str.upper() == isin.upper()]
+                elif ticker:
+                    m = uni[uni["ticker"].astype(str).str.upper() == ticker.upper()]
+                if not m.empty:
+                    u0 = m.iloc[0]
+                    isin = isin or str(u0.get("isin") or "")
+                    mic = mic or str(u0.get("mic") or "")
+                    region = region or str(u0.get("_region_group") or "")
+                    name = name or str(u0.get("company_name") or "")
+            rows.append({
+                "ticker": ticker,
+                "company_name": name,
+                "isin": isin,
+                "mic": mic,
+                "region_group": region,
+                "currency": str(r.get("currency") or r.get("reporting_currency") or ""),
+                "score_1_100": round(float(r["_score_num"]), 1),
+                "source_label": "Scoring-Datei",
+            })
+        if rows:
+            return rows
+
+    out: List[Dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    if uni.empty:
+        return out
+
+    def _add_match(mask: pd.Series, note: str) -> None:
+        if len(out) >= max_candidates:
+            return
+        sub = uni[mask]
+        if sub.empty:
+            return
+        sub = sub.assign(
+            _p=sub["is_primary_listing"].astype(str).str.lower().isin(["ja", "true", "1", "yes"]).astype(int),
+            _t=sub["_has_ticker"].astype(int),
+        ).sort_values(["_p", "_t"], ascending=False)
+        r0 = sub.iloc[0]
+        key = f"{r0.get('_region_group')}:{r0.get('ticker')}:{r0.get('isin')}:{r0.get('mic')}"
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        out.append({
+            "ticker": str(r0.get("ticker") or ""),
+            "company_name": str(r0.get("company_name") or ""),
+            "isin": str(r0.get("isin") or ""),
+            "mic": str(r0.get("mic") or ""),
+            "region_group": str(r0.get("_region_group") or ""),
+            "currency": str(r0.get("_currency_norm") or r0.get("currency") or ""),
+            "score_1_100": None,
+            "source_label": note,
+        })
+
+    is_us = uni["_region_group"] == "US"
+    is_stock = uni["security_type"] == "stammaktie"
+    for us_t in ("AAPL", "NVDA", "MSFT", "GOOGL"):
+        _add_match(is_us & is_stock & (uni["ticker"].astype(str).str.upper() == us_t), "US-Referenz (noch ohne Score)")
+
+    _add_match(
+        is_stock & (uni["mic"].astype(str).str.upper() == "XETR") & (uni["ticker"].astype(str).str.upper() == "SAP"),
+        "EU-Referenz (noch ohne Score)",
+    )
+    _add_match(
+        is_stock
+        & (uni["mic"].astype(str).str.upper() == "XPAR")
+        & (uni["company_name"].astype(str).str.upper().str.contains("TOTALENERGIES", na=False)),
+        "EU-Referenz (noch ohne Score)",
+    )
+    _add_match(
+        is_stock & (uni["mic"].astype(str).str.upper() == "XAMS") & (uni["company_name"].astype(str).str.upper().str.contains("ASML", na=False)),
+        "EU-Referenz (noch ohne Score)",
+    )
+    _add_match(
+        is_stock & (uni["mic"].astype(str).str.upper() == "XETR") & (uni["ticker"].astype(str).str.upper() == "SIE"),
+        "EU-Referenz (noch ohne Score)",
+    )
+    return out[:max_candidates]
+
+
+def format_live_quote_price(q: LiveQuote) -> str:
+    if not q.is_valid:
+        return "n.v."
+    txt = f"{q.price:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{txt} {q.currency}".strip()
+
+
+def format_live_quote_change(q: LiveQuote) -> Tuple[str, str]:
+    if not q.is_valid or (q.change is None and q.change_pct is None):
+        return "n.v.", SEVERITY_COLORS["muted"][0]
+    parts: List[str] = []
+    if q.change is not None:
+        sign = "+" if q.change > 0 else ""
+        parts.append(f"{sign}{q.change:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    if q.change_pct is not None:
+        sign_p = "+" if q.change_pct > 0 else ""
+        parts.append(f"({sign_p}{q.change_pct * 100:.2f} %)".replace(".", ","))
+    ref = q.change_pct if q.change_pct is not None else (q.change or 0.0)
+    if ref > 0:
+        color = SEVERITY_COLORS["ok"][0]
+    elif ref < 0:
+        color = SEVERITY_COLORS["error"][0]
+    else:
+        color = SEVERITY_COLORS["muted"][0]
+    return " ".join(parts), color
+
+
+def format_timestamp_de(iso_utc: Optional[str]) -> str:
+    if not iso_utc:
+        return "unbekannt"
+    try:
+        dt = datetime.fromisoformat(str(iso_utc).replace("Z", "+00:00")).astimezone(timezone.utc)
+        return dt.strftime("%d.%m.%Y %H:%M:%S UTC")
+    except ValueError:
+        return str(iso_utc)
+
+
+def build_cockpit_live_rows(
+    candidates: List[Dict[str, Any]],
+    quotes: List[LiveQuote],
+    metric_cfg: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for cand, q in zip(candidates, quotes):
+        rc_meta = get_reason_meta(q.reason_code, metric_cfg)
+        ch_disp, _ = format_live_quote_change(q)
+        status_tag = (
+            "MOCK" if q.is_mock
+            else ("ALT (Cache)" if q.is_stale_cache else (f"Cache ({int(q.cache_age_sec)}s)" if q.from_cache else ("Live" if q.is_valid else (rc_meta.get("ui_display") or q.reason_code))))
+        )
+        rows.append({
+            "Ticker": cand.get("ticker") or "—",
+            "Unternehmen": cand.get("company_name") or "—",
+            "Markt": f"{cand.get('region_group') or '?'} / {cand.get('mic') or '—'}",
+            "Score (1–100)": f"{cand['score_1_100']:.1f}".replace(".", ",") if cand.get("score_1_100") is not None else "n.v.",
+            "Live-Kurs": format_live_quote_price(q),
+            "Tagesänderung": ch_disp,
+            "Verzögerung": q.delay_notice_de or "—",
+            "Zeitstempel": format_timestamp_de(q.quote_timestamp_utc or q.fetched_at_utc),
+            "Quelle": q.attribution or q.provider or "—",
+            "Status": status_tag,
+            "Grundcode": q.reason_code,
+            "Hinweis": q.error_detail or ("Subcurrency ×0,01 skaliert" if q.is_subcurrency_scaled else ""),
+        })
+    return rows
+
+
+# ============================================================
 # Pfad-Suche & Laden (Env-Variablen + Standard-Repo-Pfade)
 # ============================================================
 def get_candidate_dirs(app_dir: Path, env_var: str, rel_paths: List[str]) -> List[Path]:
@@ -176,7 +1291,6 @@ def get_candidate_dirs(app_dir: Path, env_var: str, rel_paths: List[str]) -> Lis
     for rel in rel_paths:
         dirs.append(app_dir / rel)
         dirs.append(app_dir.parent / rel)
-    # Deduplizieren unter Beibehaltung der Reihenfolge
     seen: set[str] = set()
     unique: List[Path] = []
     for d in dirs:
@@ -195,7 +1309,6 @@ def find_first_existing(candidates: List[Path]) -> Optional[Path]:
 
 
 def read_csv_robust(path: Path) -> Tuple[pd.DataFrame, str]:
-    """Liest CSV mit UTF-8-BOM/UTF-8/Latin-1 Fallback und meldet das genutzte Encoding."""
     last_err: Optional[Exception] = None
     for enc in ("utf-8-sig", "utf-8", "latin-1"):
         try:
@@ -212,7 +1325,6 @@ def read_csv_robust(path: Path) -> Tuple[pd.DataFrame, str]:
 # Validierung: ISIN (ISO 6166), Subcurrency, Region, Mojibake
 # ============================================================
 def validate_isin(isin: str) -> bool:
-    """Prueft ISO-6166-Format und Luhn-Pruefziffer einer ISIN."""
     code = (isin or "").strip().upper()
     if not re.match(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$", code):
         return False
@@ -229,11 +1341,9 @@ def validate_isin(isin: str) -> bool:
 
 
 def detect_subcurrency(currency_raw: str) -> Tuple[str, float, bool]:
-    """Gibt (currency_norm, scale_factor, is_subcurrency) zurueck."""
     raw = (currency_raw or "").strip()
     if not raw:
         return "", 1.0, False
-    # Case-sensitive Check fuer 'GBp', 'USc', 'EUc', 'ZAc' vor upper()
     if raw in ("GBp", "GBX", "gbx", "p"):
         return "GBP", 0.01, True
     if raw in ("USc", "USX", "usx"):
@@ -265,7 +1375,6 @@ def infer_region_group(row_exchange: str, exchange_country: str, source_file: st
 
 
 def has_possible_mojibake(text: str) -> bool:
-    """Erkennt typische Fragezeichen-/Replacement-Artefakte mitten in Werten (z. B. '?sar hf.', 'Bl?a L?ni?')."""
     s = (text or "").strip()
     if not s:
         return False
@@ -280,7 +1389,6 @@ def has_possible_mojibake(text: str) -> bool:
 # Universum-Lader (US + Xetra + alle 30 EU-CSVs ohne Doppelzaehlung!)
 # ============================================================
 def _base_exchange_stem(filename: str) -> Tuple[str, bool]:
-    """'universum_nasdaq_enriched.csv' -> ('universum_nasdaq', True)."""
     stem = Path(filename).stem.lower()
     if stem.endswith("_enriched"):
         return stem[:-9], True
@@ -288,7 +1396,6 @@ def _base_exchange_stem(filename: str) -> Tuple[str, bool]:
 
 
 def discover_universe_csvs(search_dirs: List[Path]) -> List[Path]:
-    """Findet alle universum_*.csv Dateien und bevorzugt *_enriched.csv vor Basisdateien."""
     by_stem: Dict[str, Tuple[Path, bool]] = {}
     for d in search_dirs:
         if not d.exists() or not d.is_dir():
@@ -306,7 +1413,6 @@ def discover_universe_csvs(search_dirs: List[Path]) -> List[Path]:
 
 
 def load_universe(search_dirs: List[Path]) -> Tuple[pd.DataFrame, List[Dict[str, Any]], List[str]]:
-    """Laedt US-, Xetra- und alle 30 EU-CSV-Dateien, normalisiert Hilfsspalten und prueft ISIN-Dubletten."""
     csv_files = discover_universe_csvs(search_dirs)
     frames: List[pd.DataFrame] = []
     file_meta: List[Dict[str, Any]] = []
@@ -320,8 +1426,6 @@ def load_universe(search_dirs: List[Path]) -> Tuple[pd.DataFrame, List[Dict[str,
             df["_base_stem"] = base_stem
             df["_is_enriched"] = is_enriched
             df["_encoding"] = enc
-
-            # Fehlende Standardspalten sicher anlegen
             for col in [
                 "company_name", "ticker", "exchange", "mic", "exchange_country",
                 "hq_city", "hq_country", "hq_state", "isin", "cik", "currency",
@@ -331,7 +1435,6 @@ def load_universe(search_dirs: List[Path]) -> Tuple[pd.DataFrame, List[Dict[str,
             ]:
                 if col not in df.columns:
                     df[col] = ""
-
             frames.append(df)
             file_meta.append({
                 "file": f.name,
@@ -347,8 +1450,6 @@ def load_universe(search_dirs: List[Path]) -> Tuple[pd.DataFrame, List[Dict[str,
         return pd.DataFrame(), file_meta, warnings
 
     uni = pd.concat(frames, ignore_index=True)
-
-    # Standardisierte Hilfsspalten fuer Screener, Dedup & Datenqualitaet
     uni["_region_group"] = [
         infer_region_group(ex, ct, sf)
         for ex, ct, sf in zip(uni["exchange"], uni["exchange_country"], uni["_source_file"])
@@ -369,13 +1470,11 @@ def load_universe(search_dirs: List[Path]) -> Tuple[pd.DataFrame, List[Dict[str,
     uni["_has_hq"] = uni["hq_country"].astype(str).str.strip().str.len() > 0
     uni["_has_mojibake"] = [has_possible_mojibake(x) for x in uni["company_name"]]
 
-    # Cross-File- & In-File-Mehrfachlistungen ueber ISIN markieren
     non_empty_isins = isin_clean[uni["_has_isin"]]
     isin_counts = non_empty_isins.value_counts()
     uni["_isin_total_count"] = isin_clean.map(isin_counts).fillna(0).astype(int)
     uni["_is_multi_listed_isin"] = uni["_isin_total_count"] > 1
 
-    # Duplikat-Pruefung innerhalb derselben Datei
     isin_file_counts = (
         uni[uni["_has_isin"]]
         .assign(_isin_u=isin_clean[uni["_has_isin"]])
@@ -390,16 +1489,14 @@ def load_universe(search_dirs: List[Path]) -> Tuple[pd.DataFrame, List[Dict[str,
             for sf, iu, hi in zip(uni["_source_file"], isin_clean, uni["_has_isin"])
         ]
 
-    # Typ-Normalisierung (leer -> unbekannt)
     uni["security_type"] = uni["security_type"].astype(str).str.strip().str.lower().replace("", "unbekannt")
     return uni, file_meta, warnings
 
 
 # ============================================================
-# YAML-Konfiguration (metric_definitions_v1.yaml + v1.1 + scoring_config_v1.yaml)
+# YAML-Konfiguration (bevorzugt metric_definitions_v1_2.yaml, Fallback v1 + v1.1)
 # ============================================================
 def load_metric_config(config_dirs: List[Path]) -> Tuple[Dict[str, Any], List[str]]:
-    """Laedt metric_definitions_v1.yaml und optional v1_1_addendum, mit eingebautem Fallback."""
     loaded_sources: List[str] = []
     reason_codes: Dict[str, Dict[str, Any]] = {k: dict(v) for k, v in DEFAULT_REASON_CODES.items()}
     ui_formatting: Dict[str, Dict[str, Any]] = {}
@@ -408,41 +1505,64 @@ def load_metric_config(config_dirs: List[Path]) -> Tuple[Dict[str, Any], List[st
     formula_version = DEFAULT_FORMULA_VERSION
 
     if YAML_AVAILABLE:
-        v1_path = find_first_existing([d / "metric_definitions_v1.yaml" for d in config_dirs])
-        if v1_path:
+        v12_path = find_first_existing([d / name for name in ("metric_definitions_v1_2_1.yaml", "metric_definitions_v1_2.yaml") for d in config_dirs])
+        if v12_path:
             try:
-                raw_v1 = yaml.safe_load(v1_path.read_text(encoding="utf-8")) or {}
-                formula_version = str(raw_v1.get("formula_version", formula_version))
-                for code, meta in (raw_v1.get("reason_codes") or {}).items():
+                raw = yaml.safe_load(v12_path.read_text(encoding="utf-8")) or {}
+                formula_version = str(raw.get("formula_version", formula_version))
+                for code, meta in (raw.get("reason_codes") or {}).items():
                     if isinstance(meta, dict):
                         reason_codes[code] = dict(meta)
-                if isinstance(raw_v1.get("ui_formatting"), dict):
-                    ui_formatting.update(raw_v1["ui_formatting"])
-                if isinstance(raw_v1.get("sector_profiles"), dict):
-                    for sp, meta in raw_v1["sector_profiles"].items():
+                if isinstance(raw.get("ui_formatting"), dict):
+                    ui_formatting.update(raw["ui_formatting"])
+                if isinstance(raw.get("sector_profiles"), dict):
+                    for sp, meta in raw["sector_profiles"].items():
                         sector_profiles[sp] = dict(meta)
-                for m in (raw_v1.get("metric_definitions") or []):
+                for m in (raw.get("metric_definitions") or []):
                     if isinstance(m, dict) and m.get("id"):
                         metric_defs[m["id"]] = dict(m)
-                loaded_sources.append(str(v1_path))
+                loaded_sources.append(str(v12_path))
             except Exception as exc:
-                loaded_sources.append(f"FEHLER beim Lesen von {v1_path.name}: {exc}")
+                loaded_sources.append(f"FEHLER beim Lesen von {v12_path.name}: {exc}")
+        else:
+            v1_path = find_first_existing([d / "metric_definitions_v1.yaml" for d in config_dirs])
+            if v1_path:
+                try:
+                    raw_v1 = yaml.safe_load(v1_path.read_text(encoding="utf-8")) or {}
+                    formula_version = str(raw_v1.get("formula_version", formula_version))
+                    for code, meta in (raw_v1.get("reason_codes") or {}).items():
+                        if isinstance(meta, dict):
+                            reason_codes[code] = dict(meta)
+                    if isinstance(raw_v1.get("ui_formatting"), dict):
+                        ui_formatting.update(raw_v1["ui_formatting"])
+                    if isinstance(raw_v1.get("sector_profiles"), dict):
+                        for sp, meta in raw_v1["sector_profiles"].items():
+                            sector_profiles[sp] = dict(meta)
+                    for m in (raw_v1.get("metric_definitions") or []):
+                        if isinstance(m, dict) and m.get("id"):
+                            metric_defs[m["id"]] = dict(m)
+                    loaded_sources.append(str(v1_path))
+                except Exception as exc:
+                    loaded_sources.append(f"FEHLER beim Lesen von {v1_path.name}: {exc}")
 
-        v11_path = find_first_existing([d / "metric_definitions_v1_1_addendum.yaml" for d in config_dirs])
-        if v11_path:
-            try:
-                raw_v11 = yaml.safe_load(v11_path.read_text(encoding="utf-8")) or {}
-                formula_version = str(raw_v11.get("formula_version", formula_version))
-                # Delta-Reason-Codes oder zusaetzliche Sektoren uebernehmen
-                for section_key in ("reason_codes", "additional_reason_codes", "failure_reason_codes"):
-                    sec = raw_v11.get(section_key)
-                    if isinstance(sec, dict):
-                        for code, meta in sec.items():
-                            if isinstance(meta, dict):
-                                reason_codes[code] = {**reason_codes.get(code, {}), **meta}
-                loaded_sources.append(str(v11_path))
-            except Exception as exc:
-                loaded_sources.append(f"FEHLER beim Lesen von {v11_path.name}: {exc}")
+            v11_path = find_first_existing([d / "metric_definitions_v1_1_addendum.yaml" for d in config_dirs])
+            if v11_path:
+                try:
+                    raw_v11 = yaml.safe_load(v11_path.read_text(encoding="utf-8")) or {}
+                    formula_version = str(raw_v11.get("formula_version", formula_version))
+                    for section_key in ("reason_codes", "additional_reason_codes", "failure_reason_codes"):
+                        sec = raw_v11.get(section_key)
+                        if isinstance(sec, dict):
+                            for code, meta in sec.items():
+                                if isinstance(meta, dict):
+                                    reason_codes[code] = {**reason_codes.get(code, {}), **meta}
+                    loaded_sources.append(str(v11_path))
+                except Exception as exc:
+                    loaded_sources.append(f"FEHLER beim Lesen von {v11_path.name}: {exc}")
+
+    for code, meta in LIVE_MARKET_REASON_CODES.items():
+        if code not in reason_codes:
+            reason_codes[code] = dict(meta)
 
     return {
         "formula_version": formula_version,
@@ -457,8 +1577,17 @@ def load_anchors(search_dirs: List[Path]) -> Tuple[pd.DataFrame, Optional[str]]:
     p = find_first_existing([d / "anker_kennzahlen.csv" for d in search_dirs])
     if not p:
         return pd.DataFrame(), None
-    df = pd.read_csv(p)
-    return df, str(p)
+    return pd.read_csv(p), str(p)
+
+
+def load_scores_if_available(search_dirs: List[Path]) -> Tuple[pd.DataFrame, Optional[str]]:
+    p = find_first_existing([d / name for d in search_dirs for name in ("scores_latest.csv", "scoring_output.csv")])
+    if not p:
+        return pd.DataFrame(), None
+    try:
+        return pd.read_csv(p), str(p)
+    except Exception:
+        return pd.DataFrame(), None
 
 
 def load_scoring_config(config_dirs: List[Path]) -> Tuple[Optional[dict], Optional[str]]:
@@ -492,13 +1621,17 @@ def get_reason_meta(reason_code: str, metric_cfg: Optional[Dict[str, Any]] = Non
     rc_map = (metric_cfg or {}).get("reason_codes") or DEFAULT_REASON_CODES
     ui_fmt = (metric_cfg or {}).get("ui_formatting") or {}
 
-    base = dict(rc_map.get(rc_key) or DEFAULT_REASON_CODES.get(rc_key) or {
-        "label_de": rc_key,
-        "ui_display": rc_key,
-        "severity": "warn",
-        "category": "unknown",
-        "description": f"Unbekannter Grundcode: {rc_key}",
-    })
+    base = dict(
+        rc_map.get(rc_key)
+        or DEFAULT_REASON_CODES.get(rc_key)
+        or {
+            "label_de": rc_key,
+            "ui_display": rc_key,
+            "severity": "warn",
+            "category": "unknown",
+            "description": f"Unbekannter Grundcode: {rc_key}",
+        }
+    )
     if rc_key in ui_fmt and isinstance(ui_fmt[rc_key], dict):
         u = ui_fmt[rc_key]
         if u.get("text") is not None:
@@ -515,13 +1648,7 @@ def format_metric_with_reason(
     currency: str = "",
     metric_cfg: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Formatiert einen Kennzahlenwert gemaess metric_definitions_v1.yaml.
-
-    Liefert dict mit: display, raw_value, reason_code, label_de, description, severity, color_hex, bg_rgba.
-    """
     rc = (reason_code or "ok").strip()
-
-    # Pruefe ob ein nicht-ok Grundcode die Zahl ersetzt
     if rc not in ("ok", "", "annual_only", "earnings_preview_only"):
         meta = get_reason_meta(rc, metric_cfg)
         sev = str(meta.get("severity", "muted"))
@@ -537,12 +1664,7 @@ def format_metric_with_reason(
             "bg_rgba": bg_rgba,
         }
 
-    # Wert leer -> Fallback auf missing_input (ausser reason_code explizit gesetzt)
-    is_empty = (
-        value is None
-        or (isinstance(value, float) and math.isnan(value))
-        or str(value).strip() == ""
-    )
+    is_empty = value is None or (isinstance(value, float) and math.isnan(value)) or str(value).strip() == ""
     if is_empty:
         fallback_rc = "missing_input"
         meta = get_reason_meta(fallback_rc, metric_cfg)
@@ -573,7 +1695,6 @@ def format_metric_with_reason(
             "bg_rgba": SEVERITY_COLORS["ok"][1],
         }
 
-    # Formate gemaess metric_definitions_v1.yaml
     eff_rc = rc if rc in ("annual_only", "earnings_preview_only") else "ok"
     if fmt in ("pct", "pct_1f"):
         disp = f"{num * 100:.1f} %".replace(".", ",")
@@ -635,7 +1756,6 @@ def _safe_float(val: Any) -> Optional[float]:
 
 
 def infer_anchor_metric_reason(row: Dict[str, Any], metric_id: str, metric_cfg: Optional[Dict[str, Any]] = None) -> str:
-    """Leitet fuer Prototyp-Ankerzeilen (ohne eigene reason_code-Spalte) ehrliche Grundcodes ab."""
     ticker = str(row.get("ticker", "")).upper()
     sp = ANCHOR_SECTOR_PROFILE_HINTS.get(ticker, "")
     profiles = (metric_cfg or {}).get("sector_profiles") or DEFAULT_SECTOR_PROFILES
@@ -672,7 +1792,7 @@ def infer_anchor_metric_reason(row: Dict[str, Any], metric_id: str, metric_cfg: 
     cfo_b = str(row.get("cfo_basis", "")).strip().lower()
     if metric_id in ("cash_conversion", "fcf_margin") and rev_b and cfo_b and rev_b != cfo_b:
         if val is not None:
-            return "ok"  # Anzeigen, aber im Provenienz-Badge Warnung vermerken
+            return "ok"
         return "period_mismatch"
 
     if val is None:
@@ -692,7 +1812,6 @@ def build_provenance_dict(
     source_override: str = "",
     formula_version: str = DEFAULT_FORMULA_VERSION,
 ) -> Dict[str, str]:
-    """Erstellt ein vollst. Provenienz-Objekt (nie erfundene Werte!)."""
     rev_b = str(row.get("revenue_basis", "") or "").strip()
     cfo_b = str(row.get("cfo_basis", "") or "").strip()
     basis_note = rev_b
@@ -730,7 +1849,6 @@ def render_badge_html(text: str, severity: str = "muted", title_tooltip: str = "
 # OHLCV-Loader (STRIKT KEINE FAKE-KURSE per Default!)
 # ============================================================
 def normalize_price_df(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
-    """Normalisiert OHLCV inkl. GBX/USX/EUX/ZAC -> Hauptwaehrung (* 0.01) + Faktor-100-Jump-Guard."""
     out = df.copy()
     flags: List[str] = []
     out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
@@ -743,7 +1861,6 @@ def normalize_price_df(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
     if "currency" not in out.columns:
         out["currency"] = ""
 
-    # Subcurrency-Normalisierung vor jeder Bewertung/FX-Umrechnung
     raw_cur = out["currency"].astype(str)
     for idx in out.index:
         norm_c, factor, is_sub = detect_subcurrency(raw_cur.at[idx])
@@ -757,7 +1874,6 @@ def normalize_price_df(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
 
     out = out.dropna(subset=["date", "open", "high", "low", "close"]).sort_values("date").reset_index(drop=True)
 
-    # Faktor-100-Plausibilitaets-Guard (GBX/GBP-Provider-Glitch)
     if len(out) >= 2:
         prev = out["close"].shift(1)
         ratio = out["close"] / prev.replace(0.0, float("nan"))
@@ -774,8 +1890,7 @@ def load_prices_for_ticker(
     isin: str = "",
     yf_symbol: str = "",
 ) -> Tuple[pd.DataFrame, bool, str, List[str], Optional[str]]:
-    """Sucht ECHTE Kursdaten in data/prices/. Liefert bei Fehlen leeres DataFrame + 'missing_price'."""
-    keys = []
+    keys: List[str] = []
     for raw in (ticker, yf_symbol, isin):
         k = (raw or "").strip().upper()
         if k and k not in keys:
@@ -798,7 +1913,6 @@ def load_prices_for_ticker(
 
 
 def make_layout_test_ohlcv(seed_text: str = "LAYOUT_TEST", n_days: int = 260) -> pd.DataFrame:
-    """NUR fuer explizit aktivierten UI-Layout-Test (OFF per Default!). Keine echten Marktdaten!"""
     seed = sum(ord(c) for c in (seed_text or "TEST")) % 10_000
     x = 100.0 + (seed % 40)
     rows = []
@@ -893,7 +2007,6 @@ def prepare_lwc_payload(df: pd.DataFrame) -> dict:
 # Datenstatus, Coverage & Qualitaets-Checks (US + Xetra + EU)
 # ============================================================
 def compute_exchange_coverage(uni: pd.DataFrame) -> pd.DataFrame:
-    """Berechnet vollstaendige Abdeckungs-Metriken je Boerse / Datei."""
     if uni.empty:
         return pd.DataFrame()
     rows: List[Dict[str, Any]] = []
@@ -927,17 +2040,12 @@ def run_data_quality_checks(
     uni: pd.DataFrame,
     summaries: Dict[str, Tuple[Optional[dict], Optional[str]]],
 ) -> List[Dict[str, str]]:
-    """Fuehrt automatische Regressions- und Datenqualitaets-Checks aus."""
     checks: List[Dict[str, str]] = []
     if uni.empty:
         return [{"check": "Universum", "status": "warn", "detail": "Keine universum_*.csv geladen."}]
 
-    # 1. Regressionstest LEN / EVN / KTN (duerfen auf Nicht-US-Boersen keine falsche US-CIK tragen!)
     non_us = uni[uni["_region_group"] != "US"]
-    reg_hits = non_us[
-        non_us["ticker"].str.upper().isin(["LEN", "EVN", "KTN"])
-        & non_us["_has_cik"]
-    ]
+    reg_hits = non_us[non_us["ticker"].str.upper().isin(["LEN", "EVN", "KTN"]) & non_us["_has_cik"]]
     if reg_hits.empty:
         checks.append({
             "check": "Regressions-Test Non-US SEC (LEN/EVN/KTN)",
@@ -951,7 +2059,6 @@ def run_data_quality_checks(
             "detail": f"KOLLISION bei: {reg_hits[['exchange', 'ticker', 'isin', 'cik']].to_dict('records')}",
         })
 
-    # 2. GBX/Subcurrency-Warnung (z. B. LSE)
     sub_n = int(uni["_is_subcurrency"].sum())
     if sub_n > 0:
         checks.append({
@@ -966,7 +2073,6 @@ def run_data_quality_checks(
             "detail": "Keine Untereinheiten-Waehrungen im geladenen Ausschnitt.",
         })
 
-    # 3. ESMA FIRDS Ticker-Luecke
     no_ticker = int((~uni["_has_ticker"]).sum())
     if no_ticker > 0:
         top_src = uni[~uni["_has_ticker"]]["_source_file"].value_counts().head(5).to_dict()
@@ -976,14 +2082,13 @@ def run_data_quality_checks(
             "detail": f"{no_ticker} Eintraege ohne Ticker (Identifikation ueber ISIN). Top-Quellen: {top_src}",
         })
 
-    # 4. In-File & Cross-File ISIN-Duplikate
     in_file_dups = int(uni["_isin_in_file_dup"].sum())
     multi_unique = int(uni.loc[uni["_is_multi_listed_isin"], "isin"].str.strip().str.upper().nunique())
     if in_file_dups > 0:
         checks.append({
             "check": "ISIN-Duplikate innerhalb derselben Datei",
             "status": "warn",
-            "detail": f"{in_file_dups} Zeilen gehoeren zu innerhalb derselben Datei doppelt gefuehrten ISINs (z. B. Mehrwaehrungs-ETFs an LSE/Milan/Amsterdam).",
+            "detail": f"{in_file_dups} Zeilen gehoeren zu innerhalb derselben Datei doppelt gefuehrten ISINs.",
         })
     checks.append({
         "check": "Cross-File Mehrfachlistungen (ISIN)",
@@ -991,7 +2096,6 @@ def run_data_quality_checks(
         "detail": f"{multi_unique} eindeutige ISINs erscheinen in mehr als 1 Zeile/Datei – Dedup + is_primary_listing beachten.",
     })
 
-    # 5. Leere MICs & Encoding/Mojibake
     empty_mic_files = sorted(uni.loc[uni["mic"].astype(str).str.strip() == "", "_source_file"].unique().tolist())
     if empty_mic_files:
         checks.append({
@@ -1009,7 +2113,6 @@ def run_data_quality_checks(
             "detail": f"{moj_n} Namen mit '?'/Ersatzzeichen (z. B. Island UTF-8 pruefen): {moj_files}",
         })
 
-    # 6. Conduit-ISINs (IE/LU/JE/GG/IM/KY/BM/VG/CY/NL)
     conduit_n = int(uni["_is_conduit_isin"].sum())
     if conduit_n > 0:
         checks.append({
@@ -1018,8 +2121,7 @@ def run_data_quality_checks(
             "detail": f"{conduit_n} Eintraege mit ISIN-Praefix {sorted(CONDUIT_ISIN_PREFIXES)} – nie blind als Primaernotierung werten.",
         })
 
-    # 7. Summary-JSON Drift-Check (z. B. Xetra 44 vs. 239 oder US CIK-Stand)
-    us_sum, us_sum_path = summaries.get("universum_summary_enriched.json", (None, None))
+    us_sum, _ = summaries.get("universum_summary_enriched.json", (None, None))
     if us_sum and isinstance(us_sum.get("exchanges"), dict):
         xetra_info = us_sum["exchanges"].get("universum_xetra.csv", {})
         if xetra_info.get("with_cik") == 239:
@@ -1057,7 +2159,7 @@ def run_data_quality_checks(
 # & TradingView Overview Widget (nur Anzeige, opt-in)
 # ============================================================
 def _safe_json_for_script(obj: Any) -> str:
-    return json.dumps(obj).replace("</", "<\/")
+    return json.dumps(obj).replace("</", "<\\/")
 
 
 def render_lightweight_chart_html(
@@ -1201,7 +2303,6 @@ def render_lightweight_chart_html(
 
 
 def render_tradingview_overview_widget_html(height_px: int = 380) -> str:
-    """Legales TradingView-Embed-Widget (mit Branding, reine Anzeige, nie Datenbasis)."""
     cfg = _safe_json_for_script({
         "symbols": [
             ["S&P 500 ETF", "AMEX:SPY|12M"],
@@ -1227,7 +2328,7 @@ def render_tradingview_overview_widget_html(height_px: int = 380) -> str:
 
 
 # ============================================================
-# Plotly Analyse-Charts (echte Daten aus anker_kennzahlen.csv & Universum)
+# Plotly Analyse-Charts
 # ============================================================
 def build_plotly_margin_chart(row: Dict[str, Any], ticker: str):
     if not PLOTLY_AVAILABLE:
@@ -1268,7 +2369,7 @@ def build_plotly_balance_chart(row: Dict[str, Any], ticker: str):
     vals = [round(x[1] / 1e9, 2) for x in items if x[1] is not None]
     if not labels:
         return None
-    colors = ["#38bdf8", "#f59e0b", "#10b981", "#64748b"][:len(labels)]
+    colors = ["#38bdf8", "#f59e0b", "#10b981", "#64748b"][: len(labels)]
     fig = go.Figure(go.Bar(x=labels, y=vals, marker_color=colors, text=[f"{v:.1f} Mrd." for v in vals], textposition="auto"))
     fig.update_layout(
         title=f"Bilanz-Struktur {ticker} (Mrd. {curr})",

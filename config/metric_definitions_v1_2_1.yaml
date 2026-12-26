@@ -1,0 +1,5609 @@
+schema_version: 1.2.1-a
+formula_version: v1.2
+supersedes:
+- metric_definitions_v1.yaml (v1.0.0)
+- metric_definitions_v1_1_addendum.yaml (v1.1.0)
+effective_date: '2026-12-25'
+status: belegte_patches_uebernommen_live_esef_offen
+project: Trade - Trading Analyse Tool (Nico, Muse, Gemini, Wuschel)
+purpose: Konsolidierte Single Source of Truth (v1.0 + v1.1 + v1.2) fuer XBRL-Tags (US-GAAP + IFRS), Kennzahlen-Formeln, EU/ESEF-Regeln,
+  Grundcodes, Sektor-Spezialprofile, Qualitaets- & Publish-Gates sowie UI-Tooltips.
+changelog_v1_2:
+- Vollstaendige Konsolidierung von v1.0 + v1.1 Addendum in eine einzelne Datei (kein Split-Brain mehr beim Laden).
+- Ausbau auf 98 Kennzahlen (vorher 33 in v1.0 + 13 Ergaenzungen in v1.1) inkl. US-GAAP- und ifrs-full-Tags (mit verify_status
+  je Tag).
+- 'Neu: historische Bewertungsspannen (pe_5y_median_gap_pct, ev_ebitda_5y_percentile, pb_5y_percentile, fcf_yield_5y_percentile).'
+- 'Neu: Qualitaets-/Cashflow-/Working-Capital-Metriken (roic_ex_goodwill, roce, cash_conversion_2y_avg, fcf_conversion, capex_to_da,
+  fcf_after_acquisitions, rd_intensity, dso/dio/dpo/ccc).'
+- 'Neu: Kapitalallokation & Bilanz (dividend_yield_cf_proxy, fcf_payout_ratio, share_count_cagr_3y, shareholder_yield, net_debt_fcf,
+  quick_ratio, debt_to_equity, altman_z_score).'
+- 'Neu: Wachstum & Stabilitaet inkl. ESEF-faehiger Jahres-Varianten (revenue_cagr_5y, ebit_yoy_pct, ebit_cagr_3y, fcf_cagr_3y,
+  gross_margin_delta_yoy_pp, margin_sd_5y_annual, positive_years_ratio_5y, piotroski_f_score).'
+- 'Neu: Sektor-Spezialkennzahlen voll ausgearbeitet fuer Banken (10), Versicherungen (6, inkl. IFRS-17-Hinweis) und REITs
+  (6, inkl. FFO~-Proxy-Warnung).'
+- 'Neu: 8 EU/ESEF- & Sektor-Grundcodes (gesamt 38 Grundcodes) inkl. Datenfrische-Regel (Periodenende+4M) und MTF-Ausnahme.'
+- 'Verifiziert: Alle Kreuzreferenzen (required_concepts, sector_profiles, reason_code_precedence, scoring_config_v1) programmatisch
+  geprueft.'
+conventions:
+  null_vs_zero: 0 = gemeldeter Zahlenwert Null; null/leer = nicht verfuegbar/nicht sinnvoll (immer mit reason_code!).
+  primary_key_metrics:
+  - instrument_id
+  - as_of_date
+  - restatement_view
+  - formula_version
+  restatement_views:
+    as_reported: Erstberichtet zum Stichtag (Point-in-Time fuer Backtests ohne Look-Ahead).
+    latest_restated: Aktuellster Stand inkl. Amendments (10-K/A, 10-Q/A, 20-F/A) fuer Screening.
+  currency_rule: Dominante Berichtswaehrung pro Emittent zuerst aus revenue/assets bestimmen. Niemals Waehrungen in einem
+    Quotienten mischen.
+  sign_rule: Cashflow-Abfluesse (Capex, Dividenden, Rueckkaeufe, M&A) vor Berechnung per abs() normieren; Rohvorzeichen im
+    Log behalten.
+  dual_class_shares_rule: EntityCommonStockSharesOutstanding bei Dual-Class (GOOGL/GOOG, BRK.B, V, MA, CMCSA) dimensional
+    je Klasse pruefen; niemals Gesamt-Aktienzahl doppelt addieren.
+  eps_split_rule: EPS nach Split im neuesten Filing nicht doppelt split-bereinigen.
+  adr_basis_rule: Bei ADRs (20-F/40-F) ads_ratio und eps_basis pruefen (z. B. BABA 1 ADS = 8 Ordinary Shares).
+  ranking_rule: Rankings und Perzentile immer nur innerhalb derselben ranking_group (Typ + Sektor + Region US vs. EU/ESEF!).
+  ui_provenance_fields:
+  - source
+  - form_type
+  - period_end
+  - filed_date
+  - accession
+  - reporting_currency
+  - accounting_standard
+  - source_tag_used
+  - formula_version
+  - restatement_view
+  - reason_code
+  - eu_data_freshness
+eu_esef_rules:
+  pilot_scope: FR/ES/NL, 180 Emittenten (je Land 50 groesste + 10 kleine Haertetest-Werte); Deutschland vorerst ausgeklammert.
+  lei_mapping_source: GLEIF-API (kostenlos, 60 Req/Min.) -> bei Fehlschlag Grundcode missing_lei.
+  ingest_primary_source: filings.xbrl.org Jahres-Indexdateien (xBRL-JSON zuerst; Arelle fuer Anker/Register).
+  reporting_cadence: annual_only (nur Jahresfinanzberichte getaggt; Halbjahre ohne XBRL -> Badge FY).
+  conservative_available_date_rule: 'Falls exaktes Filed-Datum im Index fehlt: period_end + 4 Monate verwenden (niemals Abrufdatum!).'
+  midnight_period_end_fix: Periodenende Mitternacht Folgetag (ESEF-Spezifikum) auf vorherigen Tag 23:59/Datum normalisieren.
+  extension_tag_policy: Erweiterungstags nur ueber passendes ifrs-full-Ankerkonzept abbilden + Info-Flag esef_extension_anchored.
+  mtf_policy: MTF-Segmente (Scale, Euronext Growth, First North) ohne ESEF-Pflicht -> Grundcode esef_mtf_exempt statt 0 oder
+    leer.
+  peer_group_separation: EU-ESEF-Jahresscores strikt getrennt von US-EDGAR-Quartals-TTM-Scores ranken.
+  ifrs16_and_ifrs17_warnings:
+  - IFRS 16 erfasst Operating Leases bilanziell wie Finance Leases -> US-GAAP-Vergleich nur mit Hinweis oder enterprise_value_incl_op_leases.
+  - IFRS 17 (ab 2023) aendert Umsatz-/Schadenlogik bei Versicherern (InsuranceRevenue / InsuranceServiceExpenses).
+source_abstraction:
+  canonical_issuer_key: issuer_id
+  issuer_id_sources:
+    US_SEC: cik (10-stellig mit fuehrenden Nullen)
+    EU_ESEF: lei (ISO 17442) mit Fallback isin_issuer_group
+    CH_UK: lei mit Fallback isin_issuer_group
+  predecessor_lineage_field: predecessor_issuer_id (z. B. XOM neue Holding-CIK 0002115436 -> Vorgaenger-CIK)
+  manual_overrides_ref: config/manual_overrides_v1.yaml (TVC, BNS, XOM, ADS-Ratios wie BABA 8:1)
+  industry_taxonomy:
+    US_SEC: sic
+    EU_ESEF: nace_rev2_or_icb
+  reporting_frameworks:
+  - US-GAAP
+  - IFRS
+  - LOCAL_GAAP
+  fx_conversion_policy:
+    primary_fx_source: ECB_FX_REFERENCE_RATES
+    balance_sheet_rate: spot_rate_at_period_end
+    income_and_cashflow_rate: period_avg_rate
+    market_price_rate: spot_rate_at_price_date
+    subcurrency_normalization_before_fx: GBX/GBp/USX/EUX/ZAC -> *0.01 vor FX- und Bewertungsberechnung
+    weekend_forward_fill_max_days: 3
+calculation_switches:
+  include_operating_leases: false
+  ev_lease_treatment: follow_global_switch
+  net_debt_lease_treatment: follow_global_switch
+  roic_lease_treatment: follow_global_switch
+  ifrs16_alignment_warning: true
+  include_short_term_investments_in_cash: true
+  effective_tax_rate_clamp:
+  - 0.0
+  - 0.4
+  effective_tax_rate_fallback_when_pretax_nonpos: 0.21
+  q4_derivation_require_same_restatement_view: true
+  backtest_default_restatement_view: as_reported
+  screening_default_restatement_view: latest_restated
+peer_group_rules:
+  min_group_size: 30
+  fallback_hierarchy:
+  - region + security_type + industry_l4
+  - region + security_type + industry_l2
+  - region + security_type + sector_l1
+  - region + security_type_global
+  broad_scope_warning_flag: peer_scope=broad
+  never_mix_security_types: true
+  never_mix_us_ttm_and_eu_esef_annual_without_flag: true
+freshness_and_timing_limits:
+  filing_staleness_max_days:
+    US_10Q_10K: 180
+    US_20F_40F: 400
+    EU_ESEF_QUARTERLY: 180
+    EU_ESEF_SEMIANNUAL: 220
+    EU_ESEF_ANNUAL: 400
+  price_staleness_warn_trading_days: 1
+  price_gap_issue_trading_days: 5
+  fx_staleness_max_calendar_days: 3
+  event_8k_402_cooldown_days: 90
+  quarter_duration_days:
+    min: 80
+    max: 100
+    typical_52w_band:
+    - 84
+    - 98
+  annual_duration_days:
+    min: 350
+    max: 380
+    fiscal_53w_flag_band:
+    - 368
+    - 378
+  quarter_gap_max_days: 7
+  prior_ytd_match_tolerance_days: 15
+  ttm_4q_max_span_days: 385
+  ingestion_budgets_edgar:
+    max_requests_per_sec: 5
+    max_single_issuer_calls_per_run: 2000
+    raw_bulk_snapshots_retained: 4
+    runtime_target_12h_minutes: 15
+    schedule_ny_time:
+    - 06:00
+    - '18:00'
+coverage_targets_and_publish_gates:
+  coverage_targets_active_equity_adr:
+    revenue: 0.95
+    net_income: 0.95
+    cfo: 0.9
+    debt_and_cash: 0.9
+    eps_diluted: 0.9
+    shares_outstanding_cover: 0.95
+    prices_eod: 0.99
+  esef_pilot_acceptance_targets:
+    big_caps_at_least_one_filing: 0.95
+    big_caps_core_positions: 0.9
+  publish_gates:
+  - id: pg_coverage_drop
+    rule: any core metric coverage drop > 0.02 vs. last_good_run
+    severity: blocker
+    on_fail: block_publish_keep_last_good
+  - id: pg_balance_identity_rate
+    rule: share of active issuers violating 1% balance identity > 0.01
+    severity: blocker
+    on_fail: block_publish_keep_last_good
+  - id: pg_new_consistency_flags_no_filing
+    rule: count of new consistency flags without new filing > 50
+    severity: blocker
+    on_fail: block_publish_keep_last_good
+  - id: pg_price_coverage
+    rule: active stammaktie/adr price coverage < 0.99
+    severity: blocker
+    on_fail: block_publish_keep_last_good
+  - id: pg_unapproved_new_tag_spread
+    rule: unapproved new XBRL tag affecting > 100 issuers
+    severity: blocker
+    on_fail: block_publish_keep_last_good
+  - id: pg_non_us_sec_collision
+    rule: non-US listing without verified US primary_mic + name match has non-empty CIK (LEN/EVN/KTN)
+    severity: blocker
+    on_fail: block_publish_keep_last_good
+  tag_governance:
+    auto_adopt_new_tags: false
+    emit_tag_divergence_report_per_run: true
+    same_end_divergence_threshold: 0.01
+reason_codes:
+  ok:
+    label_de: OK
+    ui_display: ''
+    severity: ok
+    category: status
+    description: Wert plausibel und vollständig berechnet.
+  missing_cik:
+    label_de: Ohne CIK
+    ui_display: n.v.
+    severity: warn
+    category: master_data
+    description: Kein SEC-CIK zugeordnet (z. B. Nicht-US-Titel oder FDIC-Bank ohne Holding).
+  missing_lei:
+    label_de: Ohne LEI
+    ui_display: n.v.
+    severity: warn
+    category: master_data
+    description: Keine LEI (ISO 17442) über GLEIF-API zugeordnet (EU/ESEF).
+  no_filing:
+    label_de: Kein Filing
+    ui_display: n.v.
+    severity: warn
+    category: source
+    description: Kein passendes XBRL-/ESEF-Filing vorhanden.
+  esef_mtf_exempt:
+    label_de: MTF ohne ESEF-Pflicht
+    ui_display: MTF
+    severity: info
+    category: eu_esef
+    description: Notierung im MTF-Segment (z. B. Scale, Euronext Growth, First North) ohne ESEF-Tagging-Pflicht.
+  esef_index_gap:
+    label_de: ESEF-Index-Lücke
+    ui_display: n.v.
+    severity: warn
+    category: eu_esef
+    description: Regulierter EU-Markt, aber Filing fehlt im filings.xbrl.org-Index.
+  esef_standalone_only:
+    label_de: Nur Einzelabschluss
+    ui_display: Einz.
+    severity: info
+    category: eu_esef
+    description: Kein IFRS-Konzernabschluss getaggt (nur Einzelabschluss vorhanden).
+  esef_extension_anchored:
+    label_de: Anker-Erweiterungstag
+    ui_display: Ank.
+    severity: info
+    category: eu_esef
+    description: Wert über Emittenten-Erweiterungselement und ESEF-Ankerkonzept aufgelöst (Info-Flag).
+  missing_tag:
+    label_de: Tag fehlt
+    ui_display: n.v.
+    severity: info
+    category: mapping
+    description: Keines der priorisierten XBRL-Tags (US-GAAP/IFRS) im Filing gefunden.
+  source_tag_unapproved:
+    label_de: Neues Tag ungeprüft
+    ui_display: Tag?
+    severity: warn
+    category: governance
+    description: Ungeprüftes neues XBRL-Tag (auto_adopt_new_tags = false).
+  sector_tag_incomplete:
+    label_de: Sektor-Tag unvollständig
+    ui_display: n.v.
+    severity: info
+    category: sector
+    description: Spezial-Kennzahl im Standard-XBRL unvollständig (z. B. CET1, NPL, Combined Ratio).
+  missing_period:
+    label_de: Periode fehlt
+    ui_display: n.v.
+    severity: warn
+    category: period
+    description: Kein gültiger Periodenkontext im erlaubten Tagesfenster.
+  missing_input:
+    label_de: Eingangswert fehlt
+    ui_display: n.v.
+    severity: info
+    category: calc
+    description: Mindestens ein benötigter Bestandteil der Formel fehlt.
+  missing_price:
+    label_de: Kurs fehlt
+    ui_display: n.v.
+    severity: warn
+    category: market
+    description: Kein Schlusskurs für den Stichtag vorhanden.
+  stale_price:
+    label_de: Kurs veraltet
+    ui_display: ALT
+    severity: warn
+    category: market
+    description: Letzter Schlusskurs älter als 1 Handelstag.
+  stale_annual_esef:
+    label_de: ESEF-Bericht veraltet
+    ui_display: ALT
+    severity: warn
+    category: eu_esef
+    description: Letzter ESEF-Jahresbericht älter als 400 Tage.
+  missing_fx_rate:
+    label_de: FX-Kurs fehlt
+    ui_display: n.v.
+    severity: warn
+    category: currency
+    description: Kein EZB-/Referenz-Wechselkurs in fx_rates vorhanden.
+  insufficient_history_new_cik:
+    label_de: Historie zu kurz / neue ID
+    ui_display: n.v.
+    severity: warn
+    category: period
+    description: Neue Holding-CIK (z. B. XOM 2026) oder zu wenige Perioden für CAGR/Perzentil; predecessor_issuer_id prüfen.
+  ttm_incomplete:
+    label_de: TTM unvollständig
+    ui_display: n.v.
+    severity: warn
+    category: period
+    description: Keine 4 lückenlosen Quartale und kein passender YTD+FY-Abgleich.
+  annual_only:
+    label_de: Nur Jahreswerte
+    ui_display: FY
+    severity: info
+    category: period
+    description: Nur Jahresfilings (20-F-ADR oder EU-ESEF); kein Quartals-TTM.
+  fiscal_change:
+    label_de: GJ-Umstellung
+    ui_display: GJ!
+    severity: warn
+    category: period
+    description: Übergangsperiode durch Wechsel des Geschäftsjahresendes.
+  period_mismatch:
+    label_de: Perioden-Mismatch
+    ui_display: '!'
+    severity: error
+    category: period
+    description: Zähler/Nenner oder Differenz-Terme stammen von unterschiedlichen period_end bzw. TTM-Basen.
+  neg_denominator:
+    label_de: Nicht sinnvoll (Nenner <= 0)
+    ui_display: n.s.
+    severity: muted
+    category: math
+    description: Negative oder nicht sinnvolle Bezugsgröße (z. B. Verlust bei KGV/Payout, neg. EK bei ROE).
+  zero_denominator:
+    label_de: Nicht sinnvoll (Nenner = 0)
+    ui_display: n.s.
+    severity: muted
+    category: math
+    description: Division durch Null verhindert.
+  invalid_zero_shares:
+    label_de: Aktienzahl = 0
+    ui_display: '!'
+    severity: error
+    category: quality
+    description: Aktienzahl als 0 gemeldet (z. B. SHOP-Anomalie) – gesperrt für Marktkap.
+  share_count_mismatch:
+    label_de: Aktienzahl unplausibel
+    ui_display: '!'
+    severity: error
+    category: quality
+    description: Abweichung Deckblatt-Aktienzahl vs. NetIncome/EPS > 20 % (z. B. Dual-Class BRK.B, V, MA, CMCSA).
+  currency_mismatch:
+    label_de: Währungs-Mismatch
+    ui_display: FX!
+    severity: error
+    category: currency
+    description: Unterschiedliche Währungen innerhalb derselben Kennzahl (z. B. TSM Payout TWD/USD).
+  unit_mismatch:
+    label_de: Einheiten-Mismatch
+    ui_display: Einh!
+    severity: error
+    category: quality
+    description: Inkompatible XBRL-Einheiten (z. B. pure vs. shares oder Tausend vs. Einheiten).
+  ambiguous_currency:
+    label_de: Währung/Untereinheit unklar
+    ui_display: FX?
+    severity: error
+    category: currency
+    description: Untereinheit unklar (z. B. GBX Pence vs. GBP Pfund oder Faktor-100-Glitch).
+  eps_ads_basis_unverified:
+    label_de: ADS-Basis ungeprüft
+    ui_display: ADS?
+    severity: warn
+    category: adr
+    description: Unklar ob EPS/Aktienzahl je Stammaktie oder je ADS gemeldet ist (z. B. BABA 8:1).
+  not_applicable_type:
+    label_de: Nicht anwendbar (Typ)
+    ui_display: –
+    severity: muted
+    category: applicability
+    description: Kennzahl für diesen Wertpapiertyp nicht sinnvoll (z. B. KGV bei ETF/SPAC/Warrant).
+  not_applicable_sector:
+    label_de: Nicht anwendbar (Sektor)
+    ui_display: –
+    severity: muted
+    category: applicability
+    description: Kennzahl für diese Branche nicht sinnvoll (z. B. EV/EBITDA bei Bank/Versicherung/UNH/REIT).
+  not_implemented_mvp:
+    label_de: Spätere Stufe
+    ui_display: MVP+
+    severity: info
+    category: roadmap
+    description: Spezialkennzahl für Stufe 3 vorgesehen (z. B. CET1, NPL, P/AFFO).
+  delisted_no_data:
+    label_de: Delistet ohne Daten
+    ui_display: DEL
+    severity: muted
+    category: master_data
+    description: Delistetes Instrument ohne verfügbare Kurs- oder Filing-Daten.
+  ffo_proxy_warning:
+    label_de: FFO-Näherung (kein NAREIT)
+    ui_display: FFO~
+    severity: info
+    category: proxy
+    description: Aus XBRL-Positionen genähertes FFO – weicht ggf. vom offiziellen NAREIT-FFO ab.
+  restatement_warning:
+    label_de: Restatement-Warnung
+    ui_display: 8-K 4.02
+    severity: error
+    category: event
+    description: 8-K Item 4.02 aktiv – frühere Abschlüsse ggf. nicht mehr verlässlich.
+  earnings_preview_only:
+    label_de: 8-K Vorschau
+    ui_display: 8-K 2.02
+    severity: info
+    category: event
+    description: Vorläufige Earnings-Meldung; Kennzahlen erst nach 10-Q/10-K aktualisieren.
+  suspect_outlier:
+    label_de: Unplausibler Ausreißer
+    ui_display: Pruef!
+    severity: warn
+    category: quality
+    description: Logik- oder Schwellwertverletzung (z. B. EBIT-Marge > Bruttomarge).
+reason_code_precedence:
+- rank: 1
+  codes:
+  - not_applicable_type
+- rank: 2
+  codes:
+  - not_applicable_sector
+- rank: 3
+  codes:
+  - not_implemented_mvp
+- rank: 4
+  codes:
+  - esef_mtf_exempt
+  - esef_index_gap
+  - esef_standalone_only
+  - missing_cik
+  - missing_lei
+  - no_filing
+  - delisted_no_data
+- rank: 5
+  codes:
+  - insufficient_history_new_cik
+  - fiscal_change
+- rank: 6
+  codes:
+  - ambiguous_currency
+  - currency_mismatch
+  - unit_mismatch
+- rank: 7
+  codes:
+  - eps_ads_basis_unverified
+- rank: 8
+  codes:
+  - invalid_zero_shares
+  - share_count_mismatch
+- rank: 9
+  codes:
+  - source_tag_unapproved
+  - sector_tag_incomplete
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - period_mismatch
+  - missing_input
+- rank: 10
+  codes:
+  - missing_price
+  - stale_price
+  - stale_annual_esef
+  - missing_fx_rate
+- rank: 11
+  codes:
+  - zero_denominator
+  - neg_denominator
+- rank: 12
+  codes:
+  - suspect_outlier
+  - restatement_warning
+  - earnings_preview_only
+  - ffo_proxy_warning
+  - esef_extension_anchored
+  - annual_only
+- rank: 99
+  codes:
+  - ok
+key_aliases_scoring_to_metrics:
+  ev_to_ebitda: ev_ebitda
+  ev_to_sales: ev_revenue
+  accruals_ratio: accruals
+  net_debt_to_ebitda: net_debt_ebitda
+  revenue_yoy: revenue_yoy_pct
+  own_5y_valuation_pct: pe_5y_percentile
+prices_derived_inputs_for_scoring:
+- ret_12m_excl_1m
+- ret_6m_excl_1m
+- ret_3m
+- dist_sma200_pct
+- dist_52w_high_pct
+- rel_strength_sector_6m
+security_types:
+  stammaktie:
+    label_de: Stammaktie
+    in_equity_screener_default: true
+    allow_edgar_standard: true
+    ranking_group: equity_by_sector
+  adr:
+    label_de: ADR / ADS / NYRS
+    in_equity_screener_default: true
+    allow_edgar_standard: true
+    ranking_group: equity_by_sector
+  reit:
+    label_de: REIT
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: reit
+  cef_bdc:
+    label_de: CEF / BDC
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: cef_bdc
+  mlp_lp_unit:
+    label_de: MLP / LP-Unit
+    in_equity_screener_default: false
+    allow_edgar_standard: true
+    ranking_group: mlp
+  etf:
+    label_de: ETF / ETP
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: etf
+  etn:
+    label_de: ETN
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: etn
+  etc:
+    label_de: ETC
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: etc
+  vorzugsaktie:
+    label_de: Vorzugsaktie
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: preferred
+  spac:
+    label_de: SPAC
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: spac
+  spac_unit:
+    label_de: SPAC-Unit
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: spac_unit
+  warrant_right:
+    label_de: Warrant / Right
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: derivative
+  structured_product:
+    label_de: Strukturiertes Produkt
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: structured
+  structured_unit:
+    label_de: Strukturierte Unit
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: structured
+  anleihe:
+    label_de: Anleihe / Note
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: bond
+  unbekannt:
+    label_de: Unbekannt
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: review_queue
+  investment_fund:
+    label_de: Investmentfonds (offen / UCITS / SICAV)
+    in_equity_screener_default: false
+    allow_edgar_standard: false
+    ranking_group: investment_fund
+    excluded_from_company_scoring: true
+    notes: Aus clean_eu_universe.py (Kopenhagen FULINS_C_, LuxSE SICAV-RAIF/SIF/SICAR, Sofia CIOI*). Im Scoring-Modul ebenfalls
+      in excluded_from_company_scoring fuehren.
+sector_profiles:
+  bank:
+    label_de: Banken
+    sic_ranges:
+    - 6020-6036
+    - 6090-6099
+    - 6140-6163
+    nace_prefixes:
+    - K64.1
+    - K64.9
+    excluded_metrics:
+    - ev
+    - enterprise_value_incl_op_leases
+    - ps_ratio
+    - ev_revenue
+    - ev_ebitda
+    - ev_ebit
+    - fcf_yield
+    - ev_fcf
+    - p_fcf
+    - peg_trailing
+    - ev_ebitda_5y_percentile
+    - fcf_yield_5y_percentile
+    - gross_margin
+    - ebit_margin
+    - ebitda_margin
+    - fcf_margin
+    - roic
+    - roic_ex_goodwill
+    - roce
+    - cash_conversion
+    - cash_conversion_2y_avg
+    - fcf_conversion
+    - accruals
+    - capex_intensity
+    - capex_to_da
+    - fcf_after_acquisitions
+    - rd_intensity
+    - dso_days
+    - dio_days
+    - dpo_days
+    - cash_conversion_cycle_days
+    - fcf_payout_ratio
+    - buyback_balance_to_fcf
+    - net_debt_ebitda
+    - net_debt_fcf
+    - interest_coverage
+    - current_ratio
+    - quick_ratio
+    - debt_to_equity
+    - altman_z_score
+    - ebit_yoy_pct
+    - ebit_cagr_3y
+    - fcf_yoy
+    - fcf_cagr_3y
+    - gross_margin_delta_yoy_pp
+    - piotroski_f_score
+    special_metrics:
+    - tangible_equity
+    - p_tbv
+    - rotce
+    - nim
+    - efficiency_ratio
+    - loan_to_deposit_ratio
+    - credit_cost_ratio
+    - allowance_coverage_ratio
+    - cet1_ratio
+    - npl_ratio
+    notes: 'z. B. JPM (6021), CFR (6021), IBOC (6022). Bewerten ueber P/TBV vs. ROTCE, NIM, Efficiency Ratio, LDR & Credit
+      Costs. Hinweis: Bei Banken ist ''revenue'' meist Nettoertrag (Nettozinsertrag + Provisions-/Nichtzinsertrag) statt Industrie-Umsatz.'
+  insurance:
+    label_de: Versicherungen
+    sic_ranges:
+    - 6310-6321
+    - 6330-6361
+    nace_prefixes:
+    - K65.1
+    - K65.2
+    excluded_metrics:
+    - ev_revenue
+    - ev_ebitda
+    - fcf_yield
+    - ev_fcf
+    - p_fcf
+    - ev_ebitda_5y_percentile
+    - fcf_yield_5y_percentile
+    - gross_margin
+    - ebit_margin
+    - ebitda_margin
+    - fcf_margin
+    - roic
+    - roic_ex_goodwill
+    - roce
+    - cash_conversion
+    - cash_conversion_2y_avg
+    - fcf_conversion
+    - accruals
+    - capex_intensity
+    - capex_to_da
+    - fcf_after_acquisitions
+    - rd_intensity
+    - dso_days
+    - dio_days
+    - dpo_days
+    - cash_conversion_cycle_days
+    - fcf_payout_ratio
+    - buyback_balance_to_fcf
+    - net_debt_ebitda
+    - net_debt_fcf
+    - current_ratio
+    - quick_ratio
+    - debt_to_equity
+    - altman_z_score
+    - ebit_yoy_pct
+    - ebit_cagr_3y
+    - fcf_yoy
+    - fcf_cagr_3y
+    - gross_margin_delta_yoy_pp
+    - piotroski_f_score
+    special_metrics:
+    - premium_growth_yoy
+    - loss_ratio
+    - expense_ratio_ins
+    - combined_ratio
+    - investment_yield_ins
+    - reserves_to_equity
+    notes: 'z. B. BRK.B (6331). Achtung: IFRS 17 (EU/ADRs) vs. US-GAAP bei Praemien/Schadenaufwand nicht blind mischen!'
+  health_insurer:
+    label_de: Krankenversicherung / Managed Care
+    sic_ranges:
+    - 6324-6324
+    nace_prefixes: []
+    excluded_metrics:
+    - gross_margin
+    - gross_margin_delta_yoy_pp
+    - ev_ebitda
+    - ev_ebitda_5y_percentile
+    - dso_days
+    - dio_days
+    - dpo_days
+    - cash_conversion_cycle_days
+    - altman_z_score
+    special_metrics: []
+    notes: 'z. B. UNH (6324): Benefit Costs sind kein klassisches CostOfRevenue.'
+  reit_sic:
+    label_de: REIT (per SIC 6798)
+    sic_ranges:
+    - 6798-6798
+    nace_prefixes:
+    - L68.2
+    excluded_metrics:
+    - ev
+    - enterprise_value_incl_op_leases
+    - pe_ttm
+    - earnings_yield
+    - ev_revenue
+    - ev_ebitda
+    - ev_ebit
+    - ev_fcf
+    - p_fcf
+    - fcf_yield
+    - peg_trailing
+    - pe_5y_percentile
+    - pe_5y_median_gap_pct
+    - ev_ebitda_5y_percentile
+    - fcf_yield_5y_percentile
+    - gross_margin
+    - ebitda_margin
+    - gross_margin_delta_yoy_pp
+    - rd_intensity
+    - dso_days
+    - dio_days
+    - dpo_days
+    - cash_conversion_cycle_days
+    - payout_ratio
+    - fcf_payout_ratio
+    - payout_discipline
+    - net_debt_ebitda
+    - net_debt_fcf
+    - altman_z_score
+    - piotroski_f_score
+    special_metrics:
+    - ffo_proxy_ttm
+    - p_ffo
+    - ffo_yield
+    - ffo_payout_ratio
+    - reit_net_debt_to_ebitda
+    - p_affo
+    leverage_warn_threshold_override: 6.0
+    notes: Manche REITs stehen in Nasdaq Trader als stammaktie; SIC 6798 erzwingt REIT-Regeln.
+external_inputs:
+  ext_close_unadjusted: Tages-Schlusskurs (unbereinigt) am Stichtag aus prices-Tabelle (EODHD EOD).
+  ext_dividends_regular_12m: Regulaere Dividenden der letzten 12 Monate je Aktie aus corporate_actions (ohne Sonderdividenden).
+  ext_bank_regulatory_cet1: Regulatorische CET1-Quote aus Pillar-3-/MD&A-Berichten (Stufe 3).
+  ext_reit_affo_footnote: Instandhaltungs-CapEx / Straight-Line-Rent aus REIT-Anhang (Stufe 3).
+xbrl_tag_map:
+  revenue:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    priority_rule: Prioritaet schlaegt Aktualitaet, wenn das Periodenende des hoeher priorisierten Tags hoechstens 120 Tage
+      aelter ist (500er-Audit).
+    tags:
+    - tax: us-gaap
+      tag: Revenues
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: RevenueFromContractWithCustomerExcludingAssessedTax
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: SalesRevenueNet
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: RevenueFromContractWithCustomerIncludingAssessedTax
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: Revenue
+      verify_status: prototyp_us_getestet
+    notes: '500er-Audit: Revenues zuerst (WMT/HRI/JEF); PFE geklaert (Revenues max(end) aktuell); >1% Abweichung bei identischem
+      max(end) -> quality_issue. Banken/Versicherer ohne Umsatz-Tag bleiben bis zur Ergaenzung leer (Teil der 198 beidseitig
+      leeren Faelle).'
+  cost_of_revenue:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: CostOfRevenue
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: CostOfGoodsAndServicesSold
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: CostOfGoodsSold
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: CostOfSales
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  gross_profit:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: GrossProfit
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: GrossProfit
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  rd_expense:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: ResearchAndDevelopmentExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: ResearchAndDevelopmentExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  sga_expense:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: SellingGeneralAndAdministrativeExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: GeneralAndAdministrativeExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: AdministrativeExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: DistributionCosts
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: additiv pruefen, nicht ersetzen!
+  ebit:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: OperatingIncomeLoss
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: ProfitLossFromOperatingActivities
+      verify_status: prototyp_us_getestet
+  interest_expense:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: InterestExpense
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: InterestExpenseDebt
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: InterestExpenseNonoperating
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: FinanceCosts
+      verify_status: prototyp_us_getestet
+  pretax_income:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: ProfitLossBeforeTax
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  tax:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: IncomeTaxExpenseBenefit
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: IncomeTaxExpenseContinuingOperations
+      verify_status: prototyp_us_getestet
+  net_income:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: NetIncomeLoss
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: ProfitLoss
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: ProfitLossAttributableToOwnersOfParent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: ProfitLoss
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  eps_diluted:
+    statement: income_statement
+    unit_type: per_share
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: EarningsPerShareDiluted
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: DilutedEarningsLossPerShare
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  eps_basic:
+    statement: income_statement
+    unit_type: per_share
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: EarningsPerShareBasic
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: BasicEarningsLossPerShare
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  depreciation_amortization:
+    statement: cashflow_or_is
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: DepreciationDepletionAndAmortization
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: DepreciationAndAmortization
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: DepreciationAmortizationAndAccretionNet
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: Depreciation
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: AmortizationOfIntangibleAssets
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: DepreciationAndAmortisationExpense
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: AdjustmentsForDepreciationAndAmortisationExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  cfo:
+    statement: cashflow
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: NetCashProvidedByUsedInOperatingActivities
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: NetCashProvidedByUsedInOperatingActivitiesContinuingOperations
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: CashFlowsFromUsedInOperatingActivities
+      verify_status: prototyp_us_getestet
+  capex:
+    statement: cashflow
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PaymentsToAcquirePropertyPlantAndEquipment
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: PaymentsToAcquireProductiveAssets
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: PurchaseOfPropertyPlantAndEquipment
+      verify_status: prototyp_us_getestet
+  acquisitions_cash:
+    statement: cashflow
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PaymentsToAcquireBusinessesNetOfCashAcquired
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: PaymentsToAcquireBusinessesGross
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: CashFlowsUsedInObtainingControlOfSubsidiariesOrOtherBusinesses
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  dividends_paid:
+    statement: cashflow
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PaymentsOfDividendsCommonStock
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: PaymentsOfDividends
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: DividendsPaid
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: DividendsPaidClassifiedAsFinancingActivities
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  buybacks:
+    statement: cashflow
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PaymentsForRepurchaseOfCommonStock
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: PaymentsToAcquireOrRedeemEntityShares
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  issuance:
+    statement: cashflow
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: ProceedsFromIssuanceOfCommonStock
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: ProceedsFromIssuingShares
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  sbc:
+    statement: cashflow_or_is
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: ShareBasedCompensation
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: AllocatedShareBasedCompensationExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: ExpenseFromSharebasedPaymentTransactionsWithEmployees
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  cash:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: CashAndCashEquivalentsAtCarryingValue
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: CashAndCashEquivalents
+      verify_status: prototyp_us_getestet
+  short_term_investments:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: MarketableSecuritiesCurrent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: ShortTermInvestments
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: OtherCurrentFinancialAssets
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  receivables:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: AccountsReceivableNetCurrent
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: ReceivablesNetCurrent
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: TradeAndOtherCurrentReceivables
+      verify_status: prototyp_us_getestet
+  inventory:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: InventoryNet
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: Inventories
+      verify_status: prototyp_us_getestet
+  accounts_payable:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: AccountsPayableCurrent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: TradeAndOtherCurrentPayables
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  goodwill:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: Goodwill
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: Goodwill
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  intangibles_excl_goodwill:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: IntangibleAssetsNetExcludingGoodwill
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: IntangibleAssetsOtherThanGoodwill
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  assets:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: Assets
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: Assets
+      verify_status: prototyp_us_getestet
+  assets_current:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: AssetsCurrent
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: CurrentAssets
+      verify_status: prototyp_us_getestet
+  liabilities_current:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: LiabilitiesCurrent
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: CurrentLiabilities
+      verify_status: prototyp_us_getestet
+  liabilities:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: Liabilities
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: Liabilities
+      verify_status: prototyp_us_getestet
+  retained_earnings:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: RetainedEarningsAccumulatedDeficit
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: RetainedEarnings
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  debt_current:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: DebtCurrent
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: LongTermDebtCurrent
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: ShortTermBorrowings
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: ShorttermBorrowings
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: Exakte IFRS-Schreibweise vor ESEF-Lauf verifizieren!
+  commercial_paper:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: CommercialPaper
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: Nur addieren wenn debt_current_tag == LongTermDebtCurrent!
+  debt_longterm_excl_current:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: LongTermDebtNoncurrent
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: NoncurrentBorrowings
+      verify_status: prototyp_us_getestet
+  debt_total_fallback:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: LongTermDebt
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: DebtAndCapitalLeaseObligations
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    notes: 'DOPPELZAEHLUNGS-SCHUTZ: niemals LongTermDebtCurrent zusaetzlich addieren!'
+  operating_lease_current:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: OperatingLeaseLiabilityCurrent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: CurrentLeaseLiabilities
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: IFRS 16 fasst Operating+Finance zusammen - nicht doppelt addieren!
+  operating_lease_noncurrent:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: OperatingLeaseLiabilityNoncurrent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: NoncurrentLeaseLiabilities
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: IFRS 16 fasst Operating+Finance zusammen - nicht doppelt addieren!
+  finance_lease_current:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: FinanceLeaseLiabilityCurrent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  finance_lease_noncurrent:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: FinanceLeaseLiabilityNoncurrent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  preferred_equity_carrying:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PreferredStockValue
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: PreferredStockValueOutstanding
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  equity_total:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: StockholdersEquity
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: Equity
+      verify_status: prototyp_us_getestet
+  equity_parent:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: StockholdersEquity
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: EquityAttributableToOwnersOfParent
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  minority:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: MinorityInterest
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: NoncontrollingInterests
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  shares_outstanding_cover:
+    statement: cover_page
+    unit_type: shares
+    flow_type: cover_instant
+    sign_convention: as_is
+    allow_dimensional: true
+    tags:
+    - tax: dei
+      tag: EntityCommonStockSharesOutstanding
+      verify_status: prototyp_us_getestet
+    - tax: us-gaap
+      tag: CommonStockSharesOutstanding
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: NumberOfSharesIssued
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    notes: 'SONDERREGEL DUAL-CLASS: StatementClassOfStockAxis je Aktienklasse extrahieren und gegen NetIncome/EPS pruefen!'
+  shares_diluted_avg:
+    statement: income_statement
+    unit_type: shares
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: WeightedAverageNumberOfDilutedSharesOutstanding
+      verify_status: prototyp_us_getestet
+    - tax: ifrs-full
+      tag: AdjustedWeightedAverageShares
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  net_interest_income:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: InterestIncomeExpenseNet
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: InterestIncomeExpenseAfterProvisionForLoanLoss
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: Fallback nur wenn Provision nicht doppelt abgezogen
+    - tax: ifrs-full
+      tag: NetInterestIncome
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: Exaktes ifrs-full-Tag bzw. Differenz InterestRevenue - InterestExpense pruefen!
+  noninterest_income:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: NoninterestIncome
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: FeeAndCommissionIncome
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  noninterest_expense:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: NoninterestExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: OtherExpenseByFunction
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  provision_credit_losses:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: ProvisionForLoanLeaseAndOtherLosses
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: ProvisionForLoanLossesExpensed
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: ImpairmentLossImpairmentGainAndReversalOfImpairmentLossDeterminedInAccordanceWithIFRS9
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  loans_net:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: LoansAndLeasesReceivableNetReportedAmount
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: FinancingReceivableExcludingAccruedInterestAfterAllowanceForCreditLoss
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: LoansAndAdvancesToCustomers
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  loans_gross:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: FinancingReceivableExcludingAccruedInterestBeforeAllowanceForCreditLoss
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: LoansAndLeasesReceivableGrossCarryingAmount
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  allowance_credit_losses:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: FinancingReceivableAllowanceForCreditLosses
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: LoansAndLeasesReceivableAllowance
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: LossAllowance
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  deposits_total:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: Deposits
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: DepositsFromCustomers
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  nonperforming_loans:
+    statement: balance_sheet_note
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: FinancingReceivableRecordedInvestmentNonaccrualStatus
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: Haeufig nur im Anhang/dimensional; Stufe 3
+  premiums_earned:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PremiumsEarnedNet
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: InsurancePremiumsRevenueRecognizedNet
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: InsuranceRevenue
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: IFRS 17 seit 2023
+  claims_incurred:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: PolicyholderBenefitsAndClaimsIncurredNet
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: BenefitsLossesAndExpenses
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: InsuranceServiceExpenses
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+      note: 'IFRS 17: enthaelt teils Kosten -> vor Combined-Ratio pruefen!'
+  underwriting_expenses:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: DeferredPolicyAcquisitionCostAmortizationExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: OtherUnderwritingExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    notes: Oft aufgeteilt auf mehrere Tags; wenn Summe unvollstaendig -> sector_tag_incomplete.
+  insurance_reserves:
+    statement: balance_sheet
+    unit_type: monetary
+    flow_type: instant
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: LiabilityForClaimsAndClaimsAdjustmentExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: LiabilityForFuturePolicyBenefits
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: InsuranceContractLiabilities
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  net_investment_income:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: NetInvestmentIncome
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: InvestmentIncomeInterestAndDividend
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: InvestmentIncome
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+  real_estate_depreciation:
+    statement: cashflow_or_is
+    unit_type: monetary
+    flow_type: flow_cumulative_cf
+    sign_convention: abs_outflow
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: DepreciationAndAmortizationRealEstate
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: Depreciation
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: DepreciationExpense
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    notes: Proxy fuer FFO-Berechnung; Immobilien-AfA ggf. im Anhang getrennt.
+  gain_loss_property_sales:
+    statement: income_statement
+    unit_type: monetary
+    flow_type: flow_discrete
+    sign_convention: as_is
+    allow_dimensional: false
+    tags:
+    - tax: us-gaap
+      tag: GainsLossesOnSalesOfInvestmentRealEstate
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: us-gaap
+      tag: GainLossOnDispositionOfRealEstate
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+    - tax: ifrs-full
+      tag: GainsLossesOnDisposalsOfInvestmentProperty
+      verify_status: vor_produktivlauf_gegen_taxonomie_pruefen
+derived_components:
+  gross_profit_resolved: gross_profit if present else (revenue - abs(cost_of_revenue) ONLY if period_end/ttm_basis/currency
+    match AND ebit_margin <= gross_margin)
+  ebitda_ttm: ebit + abs(depreciation_amortization)
+  fcf_ttm: cfo - abs(capex)
+  equity_common: equity_parent if present else (equity_total - coalesce(minority, 0))
+  cash_and_sti: cash + (coalesce(short_term_investments, 0) if calculation_switches.include_short_term_investments_in_cash
+    else 0)
+  total_debt_excl_op_leases: (debt_current + (coalesce(commercial_paper, 0) if debt_current_tag == 'LongTermDebtCurrent' else
+    0) + debt_longterm_excl_current + coalesce(finance_lease_current, 0) + coalesce(finance_lease_noncurrent, 0)) if debt_longterm_excl_current
+    present else debt_total_fallback
+  total_debt_incl_op_leases: total_debt_excl_op_leases + coalesce(operating_lease_current, 0) + coalesce(operating_lease_noncurrent,
+    0)
+  total_debt_active: total_debt_incl_op_leases if calculation_switches.include_operating_leases else total_debt_excl_op_leases
+  net_debt: total_debt_active - cash_and_sti
+  invested_capital: equity_total + total_debt_active - cash_and_sti
+  effective_tax_rate: clamp(tax / pretax_income, 0.0, 0.40) if pretax_income > 0 else 0.21
+  nopat_ttm: ebit * (1 - effective_tax_rate)
+  earning_assets_proxy: loans_net + coalesce(short_term_investments, 0) if short_term_investments present else (assets - coalesce(goodwill,
+    0) - coalesce(intangibles_excl_goodwill, 0) - coalesce(cash, 0))
+metric_definitions:
+- id: market_cap
+  group: size_ev
+  label_de: Marktkapitalisierung
+  unit: currency
+  formula: sum_over_classes(close_unadjusted_class_i * shares_class_i)
+  required_concepts:
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  - cef_bdc
+  - mlp_lp_unit
+  - spac
+  excluded_sector_profiles: []
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - invalid_zero_shares
+  - share_count_mismatch
+  - eps_ads_basis_unverified
+  - missing_price
+  - missing_fx_rate
+  ui_format: currency_abbrev
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Summe aus unbereinigtem Schlusskurs x Aktienzahl je Aktienklasse (Dual-Class- und ADR-Ratio-Schutz).
+  formula_notes: Niemals Gesamt-Aktienzahl mit jeder Klasse separat multiplizieren (z. B. GOOGL/GOOG, BRK.B).
+- id: ev
+  group: size_ev
+  label_de: Enterprise Value (EV)
+  unit: currency
+  formula: market_cap + total_debt_active + coalesce(preferred_equity_carrying, 0) + coalesce(minority, 0) - cash_and_sti
+  required_concepts:
+  - shares_outstanding_cover
+  - debt_current
+  - debt_longterm_excl_current
+  - preferred_equity_carrying
+  - minority
+  - cash
+  - short_term_investments
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - reit_sic
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - invalid_zero_shares
+  - share_count_mismatch
+  - missing_price
+  - missing_fx_rate
+  - currency_mismatch
+  ui_format: currency_abbrev
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Unternehmenswert: Marktkap. + Finanzschulden + Vorzüge + Minderheiten − Cash & kurzfr. Anlagen (Lease-Schalter
+    beachten).'
+  formula_notes: 'v1.1/v1.2-Fix: konsistent cash_and_sti (wie net_debt). Bei IFRS-16-Vergleichen vs. US-GAAP Warnhinweis beachten.'
+- id: enterprise_value_incl_op_leases
+  group: size_ev
+  label_de: EV inkl. Operating Leases (IFRS-16-Abgleich)
+  unit: currency
+  formula: market_cap + total_debt_incl_op_leases + coalesce(preferred_equity_carrying, 0) + coalesce(minority, 0) - cash_and_sti
+  required_concepts:
+  - shares_outstanding_cover
+  - debt_current
+  - debt_longterm_excl_current
+  - operating_lease_current
+  - operating_lease_noncurrent
+  - minority
+  - cash
+  - short_term_investments
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - reit_sic
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - missing_tag
+  - currency_mismatch
+  ui_format: currency_abbrev
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Alternativer Unternehmenswert inkl. Operating-Lease-Verbindlichkeiten für faire US-GAAP-vs.-IFRS-16-Vergleiche.
+  formula_notes: Unter IFRS 16 bereits im Standard-EV enthalten (kein Doppelabzug/Doppeladdition!).
+- id: pe_ttm
+  group: valuation
+  label_de: KGV (TTM)
+  unit: multiple
+  formula: close_unadjusted / eps_diluted_ttm
+  required_concepts:
+  - eps_diluted
+  - ext_close_unadjusted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - eps_ads_basis_unverified
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Unbereinigter Schlusskurs / verwässertes EPS (TTM). Bei Verlust → n.s. Bei ADRs ADS-Ratio prüfen.
+- id: earnings_yield
+  group: valuation
+  label_de: Gewinnrendite (E/P)
+  unit: pct
+  formula: eps_diluted_ttm / close_unadjusted
+  required_concepts:
+  - eps_diluted
+  - ext_close_unadjusted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - eps_ads_basis_unverified
+  - zero_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Kehrwert des KGV (EPS TTM / Kurs) – gut vergleichbar mit Anleiherenditen und FCF-Rendite.
+- id: pb_ratio
+  group: valuation
+  label_de: KBV (P/B)
+  unit: multiple
+  formula: market_cap / equity_common
+  required_concepts:
+  - shares_outstanding_cover
+  - equity_parent
+  - equity_total
+  - minority
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - invalid_zero_shares
+  - share_count_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Marktkapitalisierung / Eigenkapital der Aktionäre. Bei negativem EK (z. B. hohe Buybacks) → n.s.
+- id: ps_ratio
+  group: valuation
+  label_de: KUV (P/S)
+  unit: multiple
+  formula: market_cap / revenue_ttm
+  required_concepts:
+  - shares_outstanding_cover
+  - revenue
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - invalid_zero_shares
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Marktkapitalisierung / Umsatz (TTM). Nicht für Banken.
+- id: ev_revenue
+  group: valuation
+  label_de: EV / Umsatz
+  unit: multiple
+  formula: ev / revenue_ttm
+  required_concepts:
+  - revenue
+  - shares_outstanding_cover
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Enterprise Value / Umsatz (TTM). Berücksichtigt Verschuldung und Netto-Cash.
+- id: ev_ebitda
+  group: valuation
+  label_de: EV / EBITDA
+  unit: multiple
+  formula: ev / ebitda_ttm
+  required_concepts:
+  - ebit
+  - depreciation_amortization
+  - shares_outstanding_cover
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Enterprise Value / EBITDA (TTM). Ausgeschlossen für Banken, Versicherer, Krankenversicherer (UNH) und REITs.
+- id: ev_ebit
+  group: valuation
+  label_de: EV / EBIT
+  unit: multiple
+  formula: ev / ebit_ttm
+  required_concepts:
+  - ebit
+  - shares_outstanding_cover
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Enterprise Value / operatives Ergebnis EBIT (TTM). Strenger als EV/EBITDA, da Abschreibungen berücksichtigt
+    werden.
+- id: fcf_yield
+  group: valuation
+  label_de: FCF-Rendite
+  unit: pct
+  formula: fcf_ttm / market_cap
+  required_concepts:
+  - cfo
+  - capex
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - invalid_zero_shares
+  - zero_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Free Cashflow (CFO − |CapEx|) / Marktkapitalisierung. Neutral ggü. Dividende vs. Rückkauf vs. Reinvestition.
+- id: ev_fcf
+  group: valuation
+  label_de: EV / FCF
+  unit: multiple
+  formula: ev / fcf_ttm
+  required_concepts:
+  - cfo
+  - capex
+  - shares_outstanding_cover
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Enterprise Value / Free Cashflow (TTM). Vergleicht Verschuldung & Cashflow über unterschiedliche Kapitalstrukturen
+    hinweg.
+- id: p_fcf
+  group: valuation
+  label_de: Kurs / FCF (P/FCF)
+  unit: multiple
+  formula: market_cap / fcf_ttm
+  required_concepts:
+  - cfo
+  - capex
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Marktkapitalisierung / Free Cashflow (TTM). Bei negativem FCF → n.s.
+- id: peg_trailing
+  group: valuation
+  label_de: Trailing PEG (historisch, kein Forward-PEG)
+  unit: multiple
+  formula: pe_ttm / (eps_cagr_3y * 100)
+  required_concepts:
+  - eps_diluted
+  - ext_close_unadjusted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - eps_ads_basis_unverified
+  - neg_denominator
+  - insufficient_history_new_cik
+  ui_format: 2f_x
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Rein historisch: KGV TTM / 3J-EPS-CAGR in %. Nur sinnvoll wenn KGV > 0 UND 3J-EPS-Wachstum > 0 (kein Forward-PEG!).'
+  outlier_warn_band:
+  - 0.1
+  - 5.0
+- id: pe_5y_percentile
+  group: historical_range
+  label_de: KGV 5J-Perzentil
+  unit: percentile
+  formula: percentile_rank(pe_ttm_current, pe_ttm_series_5y)
+  required_concepts:
+  - eps_diluted
+  - ext_close_unadjusted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Einordnung des aktuellen KGV in die eigene 5-Jahres-Historie (0 % = historisch sehr günstig, 100 % = teuer).
+    Im 12h-Lauf vorberechnet.
+  formula_notes: 'US: monatliche Point-in-Time-Stützpunkte (mind. 36 Monate). EU/ESEF: mind. 3–5 Jahresstichtage mit Warnbadge
+    FY.'
+- id: pe_5y_median_gap_pct
+  group: historical_range
+  label_de: KGV Abstand zum 5J-Median
+  unit: pct
+  formula: (pe_ttm_current / median(pe_ttm_series_5y)) - 1
+  required_concepts:
+  - eps_diluted
+  - ext_close_unadjusted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Prozentualer Auf- oder Abschlag des aktuellen KGV ggü. dem eigenen 5J-Median (negativ = unter Historie).
+- id: ev_ebitda_5y_percentile
+  group: historical_range
+  label_de: EV/EBITDA 5J-Perzentil
+  unit: percentile
+  formula: percentile_rank(ev_ebitda_current, ev_ebitda_series_5y)
+  required_concepts:
+  - ebit
+  - depreciation_amortization
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Aktuelles EV/EBITDA im Verhältnis zur eigenen 5-Jahres-Bewertungsspanne (niedrig = historisch günstig).
+- id: pb_5y_percentile
+  group: historical_range
+  label_de: KBV 5J-Perzentil
+  unit: percentile
+  formula: percentile_rank(pb_ratio_current, pb_ratio_series_5y)
+  required_concepts:
+  - shares_outstanding_cover
+  - equity_parent
+  - equity_total
+  - minority
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Einordnung des KBV in die eigene 5J-Historie – besonders aussagekräftig für Banken, Versicherer und Zykliker.
+- id: fcf_yield_5y_percentile
+  group: historical_range
+  label_de: FCF-Rendite 5J-Perzentil
+  unit: percentile
+  formula: percentile_rank(fcf_yield_current, fcf_yield_series_5y)
+  required_concepts:
+  - cfo
+  - capex
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - insufficient_history_new_cik
+  - zero_denominator
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Position der FCF-Rendite in der eigenen 5J-Historie. Achtung umgekehrte Logik: 100 % = historisch höchste Rendite
+    (günstig).'
+- id: gross_margin
+  group: profitability
+  label_de: Bruttomarge
+  unit: pct
+  formula: gross_profit_resolved / revenue_ttm
+  required_concepts:
+  - revenue
+  - gross_profit
+  - cost_of_revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - suspect_outlier
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Bruttogewinn / Umsatz (TTM). Wird verworfen (Pruef!), falls EBIT-Marge > Bruttomarge oder period_end nicht passt.
+  outlier_warn_band:
+  - 0.0
+  - 0.98
+- id: ebit_margin
+  group: profitability
+  label_de: EBIT-Marge
+  unit: pct
+  formula: ebit_ttm / revenue_ttm
+  required_concepts:
+  - ebit
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Operatives Ergebnis (EBIT) / Umsatz (TTM).
+- id: ebitda_margin
+  group: profitability
+  label_de: EBITDA-Marge
+  unit: pct
+  formula: ebitda_ttm / revenue_ttm
+  required_concepts:
+  - ebit
+  - depreciation_amortization
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: EBITDA / Umsatz (TTM).
+- id: net_margin
+  group: profitability
+  label_de: Nettomarge
+  unit: pct
+  formula: net_income_ttm / revenue_ttm
+  required_concepts:
+  - net_income
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Nettogewinn / Umsatz (TTM). Hinweis, falls Nettomarge > EBIT-Marge (nicht-operative Effekte wie GOOGL/BRK.B
+    prüfen).
+- id: fcf_margin
+  group: profitability
+  label_de: FCF-Marge
+  unit: pct
+  formula: fcf_ttm / revenue_ttm
+  required_concepts:
+  - cfo
+  - capex
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Free Cashflow (CFO − |CapEx|) / Umsatz (TTM). Zeigt, wie viel Prozent des Umsatzes frei verfügbar bleiben.
+- id: roe
+  group: profitability
+  label_de: Eigenkapitalrendite (ROE)
+  unit: pct
+  formula: net_income_ttm / avg(equity_common_t, equity_common_t_minus_1y)
+  required_concepts:
+  - net_income
+  - equity_parent
+  - equity_total
+  - minority
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Nettogewinn (TTM) / durchschnittliches EK (t & t−1J). Bei negativem EK (z. B. MCD) → n.s. Bei hohem Hebel vorsichtig
+    werten.
+- id: roa
+  group: profitability
+  label_de: Gesamtkapitalrendite (ROA)
+  unit: pct
+  formula: net_income_ttm / avg(assets_t, assets_t_minus_1y)
+  required_concepts:
+  - net_income
+  - assets
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Nettogewinn (TTM) / durchschnittliche Bilanzsumme (t & t−1J). Auch für Banken als Kontextkennzahl nutzbar.
+- id: roic
+  group: profitability
+  label_de: ROIC (Durchschnittskapital)
+  unit: pct
+  formula: nopat_ttm / avg(invested_capital_t, invested_capital_t_minus_1y)
+  required_concepts:
+  - ebit
+  - tax
+  - pretax_income
+  - debt_current
+  - debt_longterm_excl_current
+  - equity_total
+  - cash
+  - short_term_investments
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: NOPAT (Steuersatz 0–40 %, Fallback 21 % bei Vorsteuerverlust) / Ø investiertes Kapital (EK + Finanzschulden
+    − Cash & STI).
+  formula_notes: 'Nutzt globalen Lease-Schalter (Standard: exkl. Operating Leases; IFRS-16-Warnflag bei Mischvergleichen).'
+- id: roic_ex_goodwill
+  group: profitability
+  label_de: ROIC exkl. Goodwill (operativ)
+  unit: pct
+  formula: nopat_ttm / avg(invested_capital_t - coalesce(goodwill_t, 0), invested_capital_t_minus_1y - coalesce(goodwill_t_minus_1y,
+    0))
+  required_concepts:
+  - ebit
+  - tax
+  - pretax_income
+  - debt_current
+  - debt_longterm_excl_current
+  - equity_total
+  - cash
+  - short_term_investments
+  - goodwill
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Operative Kapitalrendite ohne akquirierten Goodwill – zeigt, wie stark das Kerngeschäft ohne Zukaufs-Aufschläge
+    verzinst.
+- id: roce
+  group: profitability
+  label_de: ROCE (EU/IFRS-Standard)
+  unit: pct
+  formula: ebit_ttm / avg((assets_t - liabilities_current_t), (assets_t_minus_1y - liabilities_current_t_minus_1y))
+  required_concepts:
+  - ebit
+  - assets
+  - liabilities_current
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: EBIT / Ø Capital Employed (Bilanzsumme − kurzfristige Verbindlichkeiten). Klassischer europäischer Vergleichswert
+    zu US-ROIC.
+- id: cash_conversion
+  group: cashflow_efficiency
+  label_de: Cash Conversion (CFO / Gewinn)
+  unit: pct
+  formula: cfo_ttm / net_income_ttm
+  required_concepts:
+  - cfo
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_0f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Operativer Cashflow / Nettogewinn (TTM). >100 % spricht für hohe Gewinnqualität; bei Verlust → n.s.
+- id: cash_conversion_2y_avg
+  group: cashflow_efficiency
+  label_de: Cash Conversion (2J-Durchschnitt)
+  unit: pct
+  formula: (cfo_ttm_t + cfo_ttm_t_minus_1y) / (net_income_ttm_t + net_income_ttm_t_minus_1y)
+  required_concepts:
+  - cfo
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Über 2 Jahre geglättete Cash Conversion – reduziert Einmal-Timing-Effekte im Working Capital. Red-Flag-Abzug
+    <50 %.
+- id: fcf_conversion
+  group: cashflow_efficiency
+  label_de: FCF-Conversion (FCF / Gewinn)
+  unit: pct
+  formula: fcf_ttm / net_income_ttm
+  required_concepts:
+  - cfo
+  - capex
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Free Cashflow / Nettogewinn (TTM). Strenger als CFO/Gewinn, da notwendige Sachinvestitionen (CapEx) abgezogen
+    sind.
+- id: accruals
+  group: cashflow_efficiency
+  label_de: Accruals (Sloan, Ø Aktiva)
+  unit: pct
+  formula: (net_income_ttm - cfo_ttm) / avg(assets_t, assets_t_minus_1y)
+  required_concepts:
+  - net_income
+  - cfo
+  - assets
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: (Nettogewinn − CFO) / Ø Bilanzsumme. Niedrig/negativ = hohe Cash-Qualität; >+10 % = Warnsignal für buchhalterische
+    Abgrenzungen.
+  outlier_warn_band:
+  - -0.25
+  - 0.1
+- id: capex_intensity
+  group: cashflow_efficiency
+  label_de: CapEx-Intensität
+  unit: pct
+  formula: abs(capex_ttm) / revenue_ttm
+  required_concepts:
+  - capex
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Sachinvestitionen / Umsatz (TTM). Kontextkennzahl (hoher CapEx bei hohem ROIC ≠ Qualitätsmangel).
+- id: capex_to_da
+  group: cashflow_efficiency
+  label_de: CapEx / Abschreibungen
+  unit: multiple
+  formula: abs(capex_ttm) / depreciation_amortization_ttm
+  required_concepts:
+  - capex
+  - depreciation_amortization
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Investitionsquote ggü. Abschreibungen: >1,0x = Wachstumsinvestition, <1,0x = Ernte-/Unterinvestition prüfen.'
+- id: fcf_after_acquisitions
+  group: cashflow_efficiency
+  label_de: FCF nach M&A-Zukäufen
+  unit: currency
+  formula: fcf_ttm - abs(coalesce(acquisitions_cash_ttm, 0))
+  required_concepts:
+  - cfo
+  - capex
+  - acquisitions_cash
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  ui_format: currency_abbrev
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Free Cashflow abzüglich Barausgaben für Unternehmenszukäufe. Prüft, wie viel Geld nach anorganischem Wachstum
+    übrig bleibt.
+- id: rd_intensity
+  group: cashflow_efficiency
+  label_de: F&E-Intensität (R&D / Umsatz)
+  unit: pct
+  formula: abs(rd_expense_ttm) / revenue_ttm
+  required_concepts:
+  - rd_expense
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Forschungs- & Entwicklungsausgaben / Umsatz (TTM). Besonders relevant für Technologie, Halbleiter und Pharma.
+- id: dso_days
+  group: working_capital
+  label_de: Debitorenlaufzeit (DSO)
+  unit: days
+  formula: (avg(receivables_t, receivables_t_minus_1y) / revenue_ttm) * 365
+  required_concepts:
+  - receivables
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: days_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Tage bis Kundenrechnungen bezahlt werden. Stark steigende DSO deuten auf Zahlungsverzug oder aggressive Umsatzbuchung
+    hin.
+- id: dio_days
+  group: working_capital
+  label_de: Lagerdauer (DIO)
+  unit: days
+  formula: (avg(inventory_t, inventory_t_minus_1y) / abs(cost_of_revenue_ttm)) * 365
+  required_concepts:
+  - inventory
+  - cost_of_revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: days_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Durchschnittliche Verweildauer der Vorräte im Lager (nur physische/produktive Branchen sinnvoll).
+- id: dpo_days
+  group: working_capital
+  label_de: Kreditorenlaufzeit (DPO)
+  unit: days
+  formula: (avg(accounts_payable_t, accounts_payable_t_minus_1y) / abs(cost_of_revenue_ttm)) * 365
+  required_concepts:
+  - accounts_payable
+  - cost_of_revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: days_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Tage bis eigene Lieferantenrechnungen bezahlt werden.
+- id: cash_conversion_cycle_days
+  group: working_capital
+  label_de: Cash Conversion Cycle (CCC)
+  unit: days
+  formula: dso_days + coalesce(dio_days, 0) - dpo_days
+  required_concepts:
+  - receivables
+  - inventory
+  - accounts_payable
+  - revenue
+  - cost_of_revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  ui_format: days_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Geldumschlagsdauer (DSO + DIO − DPO) in Tagen. Niedrig oder negativ (z. B. Handel/Abo-Modelle) = hohe Kapitaleffizienz.
+- id: dividend_yield
+  group: capital_allocation
+  label_de: Dividendenrendite (12M, regulär)
+  unit: pct
+  formula: dividends_per_share_regular_12m / close_unadjusted
+  required_concepts:
+  - ext_dividends_regular_12m
+  - ext_close_unadjusted
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  - cef_bdc
+  - mlp_lp_unit
+  - etf
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - missing_price
+  - stale_price
+  - missing_input
+  ui_format: pct_2f
+  mvp_stage: stage1_with_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Reguläre Dividenden der letzten 12 Monate (ohne Sonderdividenden) / Schlusskurs. Nicht in Standard-Bewertung
+    gewichtet.
+  primary_data_source: corporate_actions_price_provider (EODHD regular dividends 12M)
+- id: dividend_yield_cf_proxy
+  group: capital_allocation
+  label_de: Dividendenrendite (CF-Proxy)
+  unit: pct
+  formula: abs(dividends_paid_ttm) / market_cap
+  required_concepts:
+  - dividends_paid
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - invalid_zero_shares
+  - zero_denominator
+  ui_format: pct_2f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: Näherung aus Cashflow-Statement (gezahlte Dividenden TTM / Marktkap.), inkl. möglicher Sonderdividenden & Zeitversatz.
+- id: payout_ratio
+  group: capital_allocation
+  label_de: Ausschüttungsquote (Payout / Gewinn)
+  unit: pct
+  formula: abs(dividends_paid_ttm) / net_income_ttm
+  required_concepts:
+  - dividends_paid
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Gezahlte Dividenden / Nettogewinn (TTM). Bei Verlust → n.s. (nie −0,0). >150 % auf Währungs-Mismatch prüfen
+    (z. B. TSM)!
+  outlier_warn_band:
+  - 0.0
+  - 1.5
+- id: fcf_payout_ratio
+  group: capital_allocation
+  label_de: FCF-Ausschüttungsquote
+  unit: pct
+  formula: abs(dividends_paid_ttm) / fcf_ttm
+  required_concepts:
+  - dividends_paid
+  - cfo
+  - capex
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Gezahlte Dividenden / Free Cashflow (TTM). >100 % = Dividende wird aktuell nicht voll aus dem freien Cashflow
+    finanziert.
+  outlier_warn_band:
+  - 0.0
+  - 1.0
+- id: dividend_growth_3y
+  group: capital_allocation
+  label_de: Dividendenwachstum (3J CAGR)
+  unit: pct
+  formula: (dps_regular_t / dps_regular_t_minus_3y) ** (1/3) - 1
+  required_concepts:
+  - ext_dividends_regular_12m
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - missing_input
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Jährliche Wachstumsrate der regulären Dividende je Aktie über 3 Jahre (splitbereinigt). Null-Dividenden werden
+    übersprungen (keine Strafe).
+  primary_data_source: corporate_actions_price_provider (Fallback CF dividends_paid mit Proxy-Flag)
+- id: buyback_balance
+  group: capital_allocation
+  label_de: Netto-Rückkaufbilanz (Cashflow)
+  unit: currency
+  formula: abs(coalesce(buybacks_ttm, 0)) - abs(coalesce(issuance_ttm, 0)) - abs(coalesce(sbc_ttm, 0))
+  required_concepts:
+  - buybacks
+  - issuance
+  - sbc
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  ui_format: currency_abbrev
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Rückkäufe − Kapitalerhöhungen − aktienbasierte Vergütung (SBC). Positiv = echter Netto-Rückkauf; immer neben
+    Aktienzahl YoY lesen.
+- id: buyback_balance_to_fcf
+  group: capital_allocation
+  label_de: Netto-Rückkaufbilanz / FCF
+  unit: pct
+  formula: buyback_balance / fcf_ttm
+  required_concepts:
+  - buybacks
+  - issuance
+  - sbc
+  - cfo
+  - capex
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Anteil des FCF, der nach Abzug von Emissionen und SBC tatsächlich für Netto-Rückkäufe genutzt wird.
+- id: share_count_yoy_pct
+  group: capital_allocation
+  label_de: Aktienzahl-Veränderung YoY
+  unit: pct
+  formula: (shares_diluted_avg_t / shares_diluted_avg_t_minus_1y) - 1
+  required_concepts:
+  - shares_diluted_avg
+  share_count_source: diluted_avg_period
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Echte Veränderung der verwässerten Ø Aktienzahl (<0 % = Rückkauf-Effekt, >+3 % Frühwarnung, >+5 % Red-Flag-Abzug).
+  outlier_warn_band:
+  - -0.25
+  - 0.05
+- id: share_count_cagr_3y
+  group: capital_allocation
+  label_de: Aktienzahl-Trend (3J CAGR)
+  unit: pct
+  formula: (shares_diluted_avg_t / shares_diluted_avg_t_minus_3y) ** (1/3) - 1
+  required_concepts:
+  - shares_diluted_avg
+  share_count_source: diluted_avg_period
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Glättet einzelne M&A- oder Timing-Spitzen über 3 Jahre: dauerhafter Kannibale (<0 %) oder Serien-Verwässerer
+    (>0 %)?'
+- id: shareholder_yield
+  group: capital_allocation
+  label_de: Total Shareholder Yield
+  unit: pct
+  formula: (abs(coalesce(dividends_paid_ttm, 0)) + buyback_balance) / market_cap
+  required_concepts:
+  - dividends_paid
+  - buybacks
+  - issuance
+  - sbc
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - invalid_zero_shares
+  - zero_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: (Dividenden + Netto-Rückkaufbilanz nach SBC) / Marktkapitalisierung. Neutral ggü. der Art der Kapitalrückführung.
+- id: payout_discipline
+  group: capital_allocation
+  label_de: Ausschüttungs-Disziplin (Zielband 20–70 %)
+  unit: score_1_100
+  formula: score_target_band(payout_ratio, [0.20, 0.70])
+  required_concepts:
+  - dividends_paid
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: score_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 100 Punkte im nachhaltigen Payout-Band (20–70 %), Abzug bei zu hoher Quote. Null-Dividenden werden übersprungen
+    (keine Strafe).
+- id: net_debt_ebitda
+  group: leverage_liquidity
+  label_de: Nettoverschuldung / EBITDA
+  unit: multiple
+  formula: net_debt / ebitda_ttm
+  required_concepts:
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - short_term_investments
+  - ebit
+  - depreciation_amortization
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: '(Finanzschulden − Cash & STI) / EBITDA. Negativ = Netto-Cash; >3,0x Warnung, >4,0x Red-Flag-Abzug (REITs: eigene
+    Kennzahl!).'
+  outlier_warn_band:
+  - -5.0
+  - 4.0
+- id: net_debt_fcf
+  group: leverage_liquidity
+  label_de: Nettoverschuldung / FCF
+  unit: multiple
+  formula: net_debt / fcf_ttm
+  required_concepts:
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - short_term_investments
+  - cfo
+  - capex
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Jahre, die nötig wären, um die Nettoschulden allein aus dem freien Cashflow zu tilgen (negativ = Netto-Cash).
+- id: interest_coverage
+  group: leverage_liquidity
+  label_de: Zinsdeckung (EBIT / Zinsen)
+  unit: multiple
+  formula: ebit_ttm / abs(interest_expense_ttm)
+  required_concepts:
+  - ebit
+  - interest_expense
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - zero_denominator
+  ui_format: 1f_x_cap_100
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: EBIT / Zinsaufwand (TTM). Werte >100x werden im UI als „>100x“ gekappt (Rohwert im Tooltip). <2,0x = Warnung.
+  outlier_warn_band:
+  - 0.0
+  - 100.0
+- id: current_ratio
+  group: leverage_liquidity
+  label_de: Current Ratio (Liquidität 3. Grades)
+  unit: multiple
+  formula: assets_current / liabilities_current
+  required_concepts:
+  - assets_current
+  - liabilities_current
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - zero_denominator
+  ui_format: 2f_x
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Umlaufvermögen / kurzfristige Verbindlichkeiten. Im Handel (WMT, COST) ist <1,0x oft normal (schneller Warenumschlag).
+- id: quick_ratio
+  group: leverage_liquidity
+  label_de: Quick Ratio (Liquidität 2. Grades)
+  unit: multiple
+  formula: (cash_and_sti + coalesce(receivables, 0)) / liabilities_current
+  required_concepts:
+  - cash
+  - short_term_investments
+  - receivables
+  - liabilities_current
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - zero_denominator
+  ui_format: 2f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Strengere Liquiditätskennzahl ohne Vorräte: (Cash + kurzfr. Anlagen + Forderungen) / kurzfristige Verbindlichkeiten.'
+- id: equity_ratio
+  group: leverage_liquidity
+  label_de: Eigenkapitalquote
+  unit: pct
+  formula: equity_common / assets
+  required_concepts:
+  - equity_parent
+  - equity_total
+  - minority
+  - assets
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - zero_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Eigenkapital der Aktionäre / Bilanzsumme. Bei Banken regulatorisch deutlich niedriger normal als in der Industrie.
+- id: debt_to_equity
+  group: leverage_liquidity
+  label_de: Verschuldungsgrad (Debt / Equity)
+  unit: multiple
+  formula: total_debt_active / equity_common
+  required_concepts:
+  - debt_current
+  - debt_longterm_excl_current
+  - equity_parent
+  - equity_total
+  - minority
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Finanzschulden / Eigenkapital der Aktionäre. Bei negativem EK → n.s.
+- id: altman_z_score
+  group: leverage_liquidity
+  label_de: Altman Z-Score (Insolvenzrisiko)
+  unit: score
+  formula: 1.2 * ((assets_current - liabilities_current) / assets) + 1.4 * (retained_earnings / assets) + 3.3 * (ebit_ttm
+    / assets) + 0.6 * (market_cap / liabilities) + 1.0 * (revenue_ttm / assets)
+  required_concepts:
+  - assets_current
+  - liabilities_current
+  - assets
+  - retained_earnings
+  - ebit
+  - liabilities
+  - revenue
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - zero_denominator
+  ui_format: 2f_num
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Klassisches Bilanz-Frühwarnsystem (nicht für Finanzwerte/REITs): <1,81 Stresszone, 1,81–2,99 Grauzone, >2,99
+    solide.'
+  formula_notes: Original-Modell (Industrie); bei Software/Asset-Light-Modellen mit niedrigem Working Capital konservativ
+    interpretieren.
+- id: revenue_yoy_pct
+  group: growth_stability
+  label_de: Umsatzwachstum YoY (TTM)
+  unit: pct
+  formula: (revenue_ttm_t / revenue_ttm_t_minus_1y) - 1
+  required_concepts:
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Veränderung des Umsatzes (TTM) gegenüber dem Vorjahres-TTM.
+- id: revenue_cagr_3y
+  group: growth_stability
+  label_de: Umsatz-CAGR (3 Jahre)
+  unit: pct
+  formula: (revenue_ttm_t / revenue_ttm_t_minus_3y) ** (1/3) - 1
+  required_concepts:
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Durchschnittliches jährliches Umsatzwachstum über 3 Jahre (glättet einzelne Konjunktur- oder Basiseffekte).
+- id: revenue_cagr_5y
+  group: growth_stability
+  label_de: Umsatz-CAGR (5 Jahre)
+  unit: pct
+  formula: (revenue_ttm_t / revenue_ttm_t_minus_5y) ** (1/5) - 1
+  required_concepts:
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Langfristiges strukturelles Umsatzwachstum über 5 Jahre.
+- id: ebit_yoy_pct
+  group: growth_stability
+  label_de: EBIT-Wachstum YoY (TTM)
+  unit: pct
+  formula: (ebit_ttm_t / ebit_ttm_t_minus_1y) - 1
+  required_concepts:
+  - ebit
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - mlp_lp_unit
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Veränderung des operativen Ergebnisses ggü. Vorjahr. Nur sinnvoll bei positivem Vorjahres-EBIT.
+- id: ebit_cagr_3y
+  group: growth_stability
+  label_de: EBIT-CAGR (3 Jahre)
+  unit: pct
+  formula: (ebit_ttm_t / ebit_ttm_t_minus_3y) ** (1/3) - 1
+  required_concepts:
+  - ebit
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Jährliches operatives Gewinnwachstum über 3 Jahre – entlarvt Umsatzwachstum ohne Skaleneffekte.
+- id: eps_diluted_yoy
+  group: growth_stability
+  label_de: EPS-Wachstum YoY (TTM)
+  unit: pct
+  formula: (eps_diluted_ttm_t / eps_diluted_ttm_t_minus_1y) - 1
+  required_concepts:
+  - eps_diluted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - eps_ads_basis_unverified
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Veränderung des verwässerten Gewinns je Aktie (TTM) ggü. Vorjahr. Bei negativem Basis-EPS → n.s.
+- id: eps_cagr_3y
+  group: growth_stability
+  label_de: EPS-CAGR (3 Jahre)
+  unit: pct
+  formula: (eps_diluted_ttm_t / eps_diluted_ttm_t_minus_3y) ** (1/3) - 1
+  required_concepts:
+  - eps_diluted
+  share_count_source: diluted_avg_period
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - eps_ads_basis_unverified
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Durchschnittliches jährliches EPS-Wachstum über 3 Jahre. Basis für Trailing PEG (nur Start & Ende > 0).
+- id: fcf_yoy
+  group: growth_stability
+  label_de: FCF-Wachstum YoY (TTM)
+  unit: pct
+  formula: (fcf_ttm_t / fcf_ttm_t_minus_1y) - 1
+  required_concepts:
+  - cfo
+  - capex
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Veränderung des Free Cashflow (TTM) ggü. Vorjahr. Nur bei positivem Vorjahres-FCF.
+- id: fcf_cagr_3y
+  group: growth_stability
+  label_de: FCF-CAGR (3 Jahre)
+  unit: pct
+  formula: (fcf_ttm_t / fcf_ttm_t_minus_3y) ** (1/3) - 1
+  required_concepts:
+  - cfo
+  - capex
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Durchschnittliches jährliches FCF-Wachstum über 3 Jahre (nur Start & Ende > 0).
+- id: gross_margin_delta_yoy_pp
+  group: growth_stability
+  label_de: Δ Bruttomarge YoY (Prozentpunkte)
+  unit: pct_pp
+  formula: (gross_margin_t - gross_margin_t_minus_1y) * 100
+  required_concepts:
+  - revenue
+  - gross_profit
+  - cost_of_revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - suspect_outlier
+  - insufficient_history_new_cik
+  ui_format: pp_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Veränderung der Bruttomarge in Prozentpunkten ggü. Vorjahr – zentraler Indikator für Preissetzungsmacht und
+    Filing-Delta.
+- id: net_margin_sd_3y
+  group: growth_stability
+  label_de: Schwankung Nettomarge (3J Quartale SD)
+  unit: pct
+  formula: stddev(quarterly_net_margin_12q)
+  required_concepts:
+  - net_income
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - annual_only
+  - insufficient_history_new_cik
+  ui_format: pct_1f
+  mvp_stage: stage1_no_price
+  edgar_calculable: true
+  esef_calculable: false
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Standardabweichung der Quartals-Nettomarge über 12 Quartale (niedriger = stabiler). Für EU/ESEF → margin_sd_5y_annual
+    nutzen!
+- id: margin_sd_5y_annual
+  group: growth_stability
+  label_de: Schwankung Nettomarge (5J jährlich SD)
+  unit: pct
+  formula: stddev(annual_net_margin_5y)
+  required_concepts:
+  - net_income
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: true
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Standardabweichung der Jahres-Nettomarge über 5 Geschäftsjahre – direkt vergleichbares Stabilitätsmaß für US
+    + EU/ESEF.
+- id: earnings_stability_cv
+  group: growth_stability
+  label_de: Gewinnstabilität (Variationskoeffizient)
+  unit: ratio
+  formula: stddev(net_income_window) / abs(mean(net_income_window))
+  required_concepts:
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - zero_denominator
+  ui_format: 2f_num
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Relative Gewinnschwankung (US: 12 Quartale, EU/ESEF: 5 Jahreswerte mit Badge FY). Niedrig = gut planbare Gewinne.'
+- id: positive_quarters_ratio
+  group: growth_stability
+  label_de: Anteil positiver Gewinn-Quartale (12Q)
+  unit: pct
+  formula: count(quarterly_net_income > 0 in last 12q) / count_valid_q
+  required_concepts:
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - annual_only
+  - insufficient_history_new_cik
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: false
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Anteil der letzten 12 Quartale mit positivem Nettogewinn (100 % = durchgehend profitabel). EU/ESEF → positive_years_ratio_5y.
+- id: positive_years_ratio_5y
+  group: growth_stability
+  label_de: Anteil positiver Gewinn-Jahre (5J)
+  unit: pct
+  formula: count(annual_net_income > 0 in last 5y) / count_valid_y
+  required_concepts:
+  - net_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: zero_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  ui_format: pct_0f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: true
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Anteil der letzten 5 Geschäftsjahre mit positivem Nettogewinn – ESEF-kompatibles Stabilitätsmaß für Europa.
+- id: piotroski_f_score
+  group: growth_stability
+  label_de: Piotroski F-Score (0–9 Checkliste)
+  unit: score_0_9
+  formula: 'sum(9 binary checks: NI>0, CFO>0, dROA>0, CFO>NI, dLev<0, dCR>0, dShares<=0, dGM>0, dAssetTurnover>0)'
+  required_concepts:
+  - net_income
+  - cfo
+  - assets
+  - debt_longterm_excl_current
+  - assets_current
+  - liabilities_current
+  - shares_diluted_avg
+  - gross_profit
+  - revenue
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles:
+  - bank
+  - insurance
+  - reit_sic
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - missing_input
+  ui_format: int_of_9
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Deterministische 9-Punkte-Qualitätstrend-Checkliste (Anti-Blackbox): 8–9 stark, 5–7 neutral, 0–2 Warnsignal.
+    Jeder Einzelcheck klickbar.'
+- id: tangible_equity
+  group: bank_special
+  label_de: Tangible Common Equity (TCE)
+  unit: currency
+  formula: equity_common - coalesce(goodwill, 0) - coalesce(intangibles_excl_goodwill, 0)
+  required_concepts:
+  - equity_parent
+  - equity_total
+  - minority
+  - goodwill
+  - intangibles_excl_goodwill
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_sector
+  - missing_tag
+  - currency_mismatch
+  ui_format: currency_abbrev
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Materielles Eigenkapital (EK abzgl. Goodwill & immaterielle Vermögenswerte) – Kernbasis für Bankenbewertung.
+  only_sector_profiles:
+  - bank
+- id: p_tbv
+  group: bank_special
+  label_de: Kurs / Tangible Book (P/TBV)
+  unit: multiple
+  formula: market_cap / tangible_equity
+  required_concepts:
+  - shares_outstanding_cover
+  - equity_parent
+  - equity_total
+  - minority
+  - goodwill
+  - intangibles_excl_goodwill
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Marktkapitalisierung / materielles Eigenkapital (TCE). Zentraler Bewertungsmultiple für Banken (immer neben
+    ROTCE lesen!).
+  only_sector_profiles:
+  - bank
+- id: rotce
+  group: bank_special
+  label_de: ROTCE (Rendite auf mat. EK)
+  unit: pct
+  formula: net_income_ttm / avg(tangible_equity_t, tangible_equity_t_minus_1y)
+  required_concepts:
+  - net_income
+  - equity_parent
+  - equity_total
+  - minority
+  - goodwill
+  - intangibles_excl_goodwill
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Nettogewinn / Ø materielles Eigenkapital (TCE). Erklärt meist das faire P/TBV-Niveau einer Bank.
+  only_sector_profiles:
+  - bank
+- id: nim
+  group: bank_special
+  label_de: Nettozinsmarge (NIM, Proxy)
+  unit: pct
+  formula: net_interest_income_ttm / avg(earning_assets_proxy_t, earning_assets_proxy_t_minus_1y)
+  required_concepts:
+  - net_interest_income
+  - loans_net
+  - assets
+  - goodwill
+  - intangibles_excl_goodwill
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_2f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: Nettozinsertrag / Ø zinstragende Aktiva (Näherung). Kern-Ertragsquelle klassischer Geschäftsbanken.
+  only_sector_profiles:
+  - bank
+- id: efficiency_ratio
+  group: bank_special
+  label_de: Cost-Income-Ratio (Efficiency Ratio)
+  unit: pct
+  formula: abs(noninterest_expense_ttm) / (net_interest_income_ttm + coalesce(noninterest_income_ttm, 0))
+  required_concepts:
+  - noninterest_expense
+  - net_interest_income
+  - noninterest_income
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Verwaltungs-/Betriebsaufwand / Gesamterträge der Bank. Niedriger = effizienter (Faustwert <60 % gut).
+  only_sector_profiles:
+  - bank
+- id: loan_to_deposit_ratio
+  group: bank_special
+  label_de: Loan-to-Deposit-Ratio (LDR)
+  unit: pct
+  formula: loans_net / deposits_total
+  required_concepts:
+  - loans_net
+  - deposits_total
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - zero_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Kredite (netto) / Kundeneinlagen. >100–105 % signalisiert stärkere Abhängigkeit von teurer Kapitalmarkt-Refinanzierung.
+  only_sector_profiles:
+  - bank
+- id: credit_cost_ratio
+  group: bank_special
+  label_de: Risikovorsorge-Quote (Credit Costs)
+  unit: pct
+  formula: abs(provision_credit_losses_ttm) / avg(loans_net_t, loans_net_t_minus_1y)
+  required_concepts:
+  - provision_credit_losses
+  - loans_net
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_2f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Kreditrisikovorsorge (GuV) / Ø Kreditbestand netto. Steigende Werte deuten auf nachlassende Kreditqualität hin.
+  only_sector_profiles:
+  - bank
+- id: allowance_coverage_ratio
+  group: bank_special
+  label_de: Kreditwertberichtigungs-Quote
+  unit: pct
+  formula: allowance_credit_losses / loans_gross
+  required_concepts:
+  - allowance_credit_losses
+  - loans_gross
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - zero_denominator
+  ui_format: pct_2f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Bilanzierte Wertberichtigungen / Brutto-Kreditbestand (Puffer gegen Kreditausfälle).
+  only_sector_profiles:
+  - bank
+- id: cet1_ratio
+  group: bank_special
+  label_de: CET1-Quote (Harte Kernkapitalquote)
+  unit: pct
+  formula: manual_or_pillar3_extraction
+  required_concepts:
+  - ext_bank_regulatory_cet1
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_implemented_mvp
+  - sector_tag_incomplete
+  ui_format: pct_2f
+  mvp_stage: stage3_special
+  edgar_calculable: false
+  esef_calculable: false
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Regulatorische harte Kernkapitalquote – steht meist nicht sauber in standardisierten XBRL-companyfacts (Stufe
+    3 / MD&A).
+  only_sector_profiles:
+  - bank
+- id: npl_ratio
+  group: bank_special
+  label_de: NPL-Quote (Notleidende Kredite)
+  unit: pct
+  formula: nonperforming_loans / loans_gross
+  required_concepts:
+  - nonperforming_loans
+  - loans_gross
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_implemented_mvp
+  - sector_tag_incomplete
+  - missing_tag
+  ui_format: pct_2f
+  mvp_stage: stage3_special
+  edgar_calculable: partial
+  esef_calculable: false
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Notleidende Kredite / Brutto-Kredite. Im Standard-XBRL oft nur im Anhang/MD&A enthalten (daher Stufe 3).
+  only_sector_profiles:
+  - bank
+- id: premium_growth_yoy
+  group: insurance_special
+  label_de: Prämienwachstum YoY
+  unit: pct
+  formula: (premiums_earned_ttm_t / premiums_earned_ttm_t_minus_1y) - 1
+  required_concepts:
+  - premiums_earned
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - insufficient_history_new_cik
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Wachstum der verdienten Versicherungsprämien ggü. Vorjahr (IFRS 17: InsuranceRevenue).'
+  only_sector_profiles:
+  - insurance
+- id: loss_ratio
+  group: insurance_special
+  label_de: Schadenquote (Loss Ratio)
+  unit: pct
+  formula: abs(claims_incurred_ttm) / premiums_earned_ttm
+  required_concepts:
+  - claims_incurred
+  - premiums_earned
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - sector_tag_incomplete
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Schadenaufwand / verdiente Prämien. Teil 1 der Combined Ratio.
+  only_sector_profiles:
+  - insurance
+- id: expense_ratio_ins
+  group: insurance_special
+  label_de: Kostenquote (Expense Ratio)
+  unit: pct
+  formula: abs(underwriting_expenses_ttm) / premiums_earned_ttm
+  required_concepts:
+  - underwriting_expenses
+  - premiums_earned
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - sector_tag_incomplete
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: partial
+  esef_calculable: partial
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Abschluss- & Verwaltungskosten / verdiente Prämien. Oft nur teilweise standardisiert getaggt.
+  only_sector_profiles:
+  - insurance
+- id: combined_ratio
+  group: insurance_special
+  label_de: Combined Ratio (Schaden-Kosten-Quote)
+  unit: pct
+  formula: (abs(claims_incurred_ttm) + abs(underwriting_expenses_ttm)) / premiums_earned_ttm
+  required_concepts:
+  - claims_incurred
+  - underwriting_expenses
+  - premiums_earned
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - sector_tag_incomplete
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: partial
+  esef_calculable: partial
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: <100 % = operativer Versicherungsgewinn (Underwriting Profit), >100 % = Verlust aus dem Kerngeschäft vor Kapitalanlage.
+  only_sector_profiles:
+  - insurance
+- id: investment_yield_ins
+  group: insurance_special
+  label_de: Kapitalanlagerendite (Proxy)
+  unit: pct
+  formula: net_investment_income_ttm / avg(insurance_reserves_t, insurance_reserves_t_minus_1y)
+  required_concepts:
+  - net_investment_income
+  - insurance_reserves
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: pct_2f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: Netto-Kapitalanlageertrag / Ø versicherungstechnische Rückstellungen (Proxy für Float-Verzinsung).
+  only_sector_profiles:
+  - insurance
+- id: reserves_to_equity
+  group: insurance_special
+  label_de: Rückstellungen / Eigenkapital
+  unit: multiple
+  formula: insurance_reserves / equity_common
+  required_concepts:
+  - insurance_reserves
+  - equity_parent
+  - equity_total
+  - minority
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Versicherungstechnische Rückstellungen / EK – zeigt den operativen Underwriting-Hebel des Versicherers.
+  only_sector_profiles:
+  - insurance
+- id: ffo_proxy_ttm
+  group: reit_special
+  label_de: FFO (Proxy aus XBRL, kein NAREIT)
+  unit: currency
+  formula: net_income_ttm + abs(real_estate_depreciation_ttm) - coalesce(gain_loss_property_sales_ttm, 0)
+  required_concepts:
+  - net_income
+  - real_estate_depreciation
+  - gain_loss_property_sales
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: null
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - ffo_proxy_warning
+  ui_format: currency_abbrev
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: FFO-Näherung (Nettogewinn + Immobilien-AfA − Veräußerungsgewinne). Immer mit Badge FFO~ markieren (kein offizielles
+    NAREIT-FFO)!
+  only_sector_profiles:
+  - reit_sic
+- id: p_ffo
+  group: reit_special
+  label_de: Kurs / FFO (Proxy)
+  unit: multiple
+  formula: market_cap / ffo_proxy_ttm
+  required_concepts:
+  - net_income
+  - real_estate_depreciation
+  - gain_loss_property_sales
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - ffo_proxy_warning
+  - neg_denominator
+  ui_format: 1f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: Zentraler Bewertungsmultiple für REITs statt KGV (Marktkap. / FFO-Proxy). Badge FFO~ kennzeichnet Näherungswert.
+  only_sector_profiles:
+  - reit_sic
+- id: ffo_yield
+  group: reit_special
+  label_de: FFO-Rendite (Proxy)
+  unit: pct
+  formula: ffo_proxy_ttm / market_cap
+  required_concepts:
+  - net_income
+  - real_estate_depreciation
+  - gain_loss_property_sales
+  - shares_outstanding_cover
+  - ext_close_unadjusted
+  share_count_source: cover_class_sum
+  adr_ratio_required: true
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_price
+  - stale_price
+  - missing_fx_rate
+  - missing_tag
+  - ttm_incomplete
+  - currency_mismatch
+  - ffo_proxy_warning
+  - zero_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: FFO-Proxy / Marktkapitalisierung – Gegenstück zum KGV/E-P für Immobilienunternehmen.
+  only_sector_profiles:
+  - reit_sic
+- id: ffo_payout_ratio
+  group: reit_special
+  label_de: FFO-Ausschüttungsquote (Proxy)
+  unit: pct
+  formula: abs(dividends_paid_ttm) / ffo_proxy_ttm
+  required_concepts:
+  - dividends_paid
+  - net_income
+  - real_estate_depreciation
+  - gain_loss_property_sales
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - ffo_proxy_warning
+  - neg_denominator
+  ui_format: pct_1f
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: true
+  tooltip_de: Gezahlte Dividenden / FFO-Proxy. >95 % signalisiert enge Dividenden-Deckung bei REITs.
+  only_sector_profiles:
+  - reit_sic
+  outlier_warn_band:
+  - 0.0
+  - 0.95
+- id: reit_net_debt_to_ebitda
+  group: reit_special
+  label_de: REIT Net Debt / EBITDA
+  unit: multiple
+  formula: net_debt / ebitda_ttm
+  required_concepts:
+  - debt_current
+  - debt_longterm_excl_current
+  - cash
+  - short_term_investments
+  - ebit
+  - depreciation_amortization
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_applicable_type
+  - not_applicable_sector
+  - missing_tag
+  - missing_period
+  - ttm_incomplete
+  - currency_mismatch
+  - period_mismatch
+  - neg_denominator
+  ui_format: 2f_x
+  mvp_stage: stage2_edgar_esef
+  edgar_calculable: true
+  esef_calculable: annual_only
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: 'Immobilien-spezifischer Verschuldungsgrad mit eigener Skala: <5,0x solide, 5,0–6,0x Warnung, >6,0x erhöht.'
+  only_sector_profiles:
+  - reit_sic
+  outlier_warn_band:
+  - 0.0
+  - 6.0
+- id: p_affo
+  group: reit_special
+  label_de: Kurs / AFFO
+  unit: multiple
+  formula: market_cap / (ffo_proxy_ttm - maintenance_capex_reit)
+  required_concepts:
+  - ext_reit_affo_footnote
+  share_count_source: none
+  adr_ratio_required: false
+  applicable_types:
+  - stammaktie
+  - adr
+  - reit
+  excluded_sector_profiles: []
+  neg_denominator_reason: neg_denominator
+  failure_reason_codes:
+  - not_implemented_mvp
+  - sector_tag_incomplete
+  ui_format: 1f_x
+  mvp_stage: stage3_special
+  edgar_calculable: false
+  esef_calculable: false
+  eu_freshness_rule: esef_annual_400d_period_end_plus_4m
+  proxy_warning: false
+  tooltip_de: Erfordert Instandhaltungs-CapEx & Straight-Line-Rent aus dem Anhang (Non-GAAP) – für Stufe 3 vorgesehen.
+  only_sector_profiles:
+  - reit_sic
+red_flag_scorecard_rules:
+- id: rf_cash_conversion
+  label_de: Cash Conversion >= 80 %?
+  metric: cash_conversion
+  pass_rule: '>= 0.80'
+  warn_rule: 0.50..0.79 (1Y TTM)
+  fail_rule: cash_conversion_2y_avg < 0.50 (Scoring -5)
+  exclude_profiles:
+  - bank
+  - insurance
+- id: rf_accruals
+  label_de: Accruals <= 5 % der Aktiva?
+  metric: accruals
+  pass_rule: <= 0.05
+  warn_rule: 0.05..0.10
+  fail_rule: '> 0.10'
+  exclude_profiles:
+  - bank
+  - insurance
+- id: rf_dilution
+  label_de: Aktienzahl stabil / sinkend?
+  metric: share_count_yoy_pct
+  pass_rule: <= 0.005
+  warn_rule: 0.005..0.05 (Fruehwarnung ab 3 %)
+  fail_rule: '> 0.05 (Scoring -5)'
+  exclude_profiles: []
+- id: rf_leverage
+  label_de: Net Debt / EBITDA < 3,0x?
+  metric: net_debt_ebitda
+  pass_rule: < 3.0
+  warn_rule: 3.0..4.0
+  fail_rule: '> 4.0 (Scoring -5)'
+  exclude_profiles:
+  - bank
+  - insurance
+  - reit_sic
+- id: rf_neg_equity
+  label_de: Eigenkapital positiv?
+  metric: equity_ratio
+  pass_rule: '> 0'
+  warn_rule: none
+  fail_rule: <= 0 (Scoring -5; Buyback-Kontext pruefen!)
+  exclude_profiles: []
+- id: rf_interest_cov
+  label_de: Zinsdeckung >= 4,0x?
+  metric: interest_coverage
+  pass_rule: '>= 4.0'
+  warn_rule: 2.0..3.99
+  fail_rule: < 2.0
+  exclude_profiles:
+  - bank
+- id: rf_item_402
+  label_de: Kein offenes 8-K Item 4.02?
+  metric: event_flag_402
+  pass_rule: 'false'
+  warn_rule: resolved within 90d
+  fail_rule: true (Scoring -10)
+  exclude_profiles: []
+- id: rf_margin_sanity
+  label_de: Brutto- >= EBIT-Marge plausibel?
+  metric: gross_margin
+  pass_rule: gross >= ebit
+  warn_rule: net > ebit (non-op check)
+  fail_rule: ebit > gross (suspect_outlier)
+  exclude_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+- id: rf_altman_z
+  label_de: Altman Z-Score ausserhalb Stresszone?
+  metric: altman_z_score
+  pass_rule: '> 2.99'
+  warn_rule: 1.81..2.99
+  fail_rule: < 1.81
+  exclude_profiles:
+  - bank
+  - insurance
+  - health_insurer
+  - reit_sic
+- id: rf_piotroski
+  label_de: Piotroski F-Score >= 5/9?
+  metric: piotroski_f_score
+  pass_rule: '>= 5'
+  warn_rule: 3..4
+  fail_rule: <= 2
+  exclude_profiles:
+  - bank
+  - insurance
+  - reit_sic
+- id: rf_fcf_dividend_cov
+  label_de: Dividende durch FCF gedeckt?
+  metric: fcf_payout_ratio
+  pass_rule: <= 0.80
+  warn_rule: 0.80..1.00
+  fail_rule: '> 1.00'
+  exclude_profiles:
+  - bank
+  - insurance
+  - reit_sic
+- id: rf_bank_ldr
+  label_de: 'Bank: LDR <= 95 %?'
+  metric: loan_to_deposit_ratio
+  pass_rule: <= 0.95
+  warn_rule: 0.95..1.05
+  fail_rule: '> 1.05'
+  only_profiles:
+  - bank
+- id: rf_ins_combined
+  label_de: 'Versicherung: Combined Ratio <= 100 %?'
+  metric: combined_ratio
+  pass_rule: <= 1.00
+  warn_rule: 1.00..1.05
+  fail_rule: '> 1.05'
+  only_profiles:
+  - insurance
+- id: rf_reit_leverage
+  label_de: 'REIT: Net Debt / EBITDA < 5,0x?'
+  metric: reit_net_debt_to_ebitda
+  pass_rule: < 5.0
+  warn_rule: 5.0..6.0
+  fail_rule: '> 6.0'
+  only_profiles:
+  - reit_sic
+- id: rf_reit_ffo_payout
+  label_de: 'REIT: FFO-Payout <= 85 %?'
+  metric: ffo_payout_ratio
+  pass_rule: <= 0.85
+  warn_rule: 0.85..0.95
+  fail_rule: '> 0.95'
+  only_profiles:
+  - reit_sic
+quality_gates:
+- id: qg_balance_identity
+  check: abs(assets - (liabilities + equity_total)) / max(abs(assets), 1) <= 0.01
+  severity: error
+  action: log_quality_issue
+- id: qg_ebit_le_gross
+  check: ebit_margin <= gross_margin + 0.001
+  severity: error
+  action: null_gross_margin_reason_suspect_outlier
+  prototype_catches:
+  - AMZN
+  - NFLX
+  - ORCL
+- id: qg_net_gt_ebit_info
+  check: net_margin > ebit_margin + 0.02
+  severity: info
+  action: flag_non_operating_items
+  prototype_catches:
+  - GOOGL
+  - GOOG
+  - BRK.B
+- id: qg_zero_shares
+  check: shares_outstanding_cover > 0
+  severity: error
+  action: block_market_cap_reason_invalid_zero_shares
+  prototype_catches:
+  - SHOP
+- id: qg_implied_shares_diff
+  check: abs(shares_outstanding_cover - (net_income_ttm / eps_diluted_ttm)) / abs(net_income_ttm / eps_diluted_ttm) <= 0.20
+  severity: error
+  action: flag_share_count_mismatch
+  prototype_catches:
+  - BRK.B
+  - V
+  - MA
+  - CMCSA
+  - BABA
+- id: qg_currency_consistency
+  check: all monetary concepts in a ratio share identical reporting_currency
+  severity: error
+  action: block_metric_reason_currency_mismatch
+  prototype_catches:
+  - TSM
+- id: qg_period_alignment
+  check: numerator and denominator share identical ttm_basis and period_end within 7 days
+  severity: warn
+  action: log_period_mismatch_if_mixed
+  prototype_catches:
+  - AAPL
+  - AMZN
+  - AVGO
+  - V
+  - DIS
+  - QCOM
+- id: qg_same_end_tag_divergence
+  check: abs(tag_a_val - tag_b_val) / max(abs(tag_a_val), abs(tag_b_val), 1) > 0.01 at identical max(end)
+  severity: warn
+  action: log_quality_issue_tag_semantics
+  prototype_catches:
+  - PFE
+- id: qg_non_us_sec_collision_regression
+  check: non-US listing without verified US primary_mic + name token match MUST have empty CIK
+  severity: error
+  action: fail_run
+  regression_tickers:
+  - LEN (AT0000644505)
+  - EVN (AT0000741053)
+  - KTN (AT0000A0E9W5)
+- id: qg_coverage_targets_stage1
+  check: revenue>=0.95, net_income>=0.95, cfo>=0.90, prices>=0.99 for active stammaktie/adr
+  severity: warn
+  action: show_on_data_status_dashboard
+- id: qg_esef_scaling_sanity
+  check: check YoY ratio within [0.1, 10.0] for ESEF xBRL-JSON string-to-number parsing (detect 1000x/1M scale bugs)
+  severity: error
+  action: flag_unit_mismatch_and_review
+- id: qg_cfo_continuing_vs_total
+  check: if cfo uses NetCashProvidedByUsedInOperatingActivitiesContinuingOperations and total NetCashProvidedByUsedInOperatingActivities
+    exists with >10% relative diff -> prefer total CFO and flag quality_issue
+  severity: error
+  action: flag_suspect_outlier_and_review
+  prototype_catches:
+  - AGPU
+ui_formatting:
+  ok:
+    text: ''
+    color: ok_green
+    show_reason_tooltip: true
+  missing_cik:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  missing_lei:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  no_filing:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  esef_mtf_exempt:
+    text: MTF
+    color: info_blue
+    show_reason_tooltip: true
+  esef_index_gap:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  esef_standalone_only:
+    text: Einz.
+    color: info_blue
+    show_reason_tooltip: true
+  esef_extension_anchored:
+    text: Ank.
+    color: info_blue
+    show_reason_tooltip: true
+  missing_tag:
+    text: n.v.
+    color: info_blue
+    show_reason_tooltip: true
+  source_tag_unapproved:
+    text: Tag?
+    color: warn_amber
+    show_reason_tooltip: true
+  sector_tag_incomplete:
+    text: n.v.
+    color: info_blue
+    show_reason_tooltip: true
+  missing_period:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  missing_input:
+    text: n.v.
+    color: info_blue
+    show_reason_tooltip: true
+  missing_price:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  stale_price:
+    text: ALT
+    color: warn_amber
+    show_reason_tooltip: true
+  stale_annual_esef:
+    text: ALT
+    color: warn_amber
+    show_reason_tooltip: true
+  missing_fx_rate:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  insufficient_history_new_cik:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  ttm_incomplete:
+    text: n.v.
+    color: warn_amber
+    show_reason_tooltip: true
+  annual_only:
+    text: FY
+    color: info_blue
+    show_reason_tooltip: true
+  fiscal_change:
+    text: GJ!
+    color: warn_amber
+    show_reason_tooltip: true
+  period_mismatch:
+    text: '!'
+    color: error_red
+    show_reason_tooltip: true
+  neg_denominator:
+    text: n.s.
+    color: muted_grey
+    show_reason_tooltip: true
+  zero_denominator:
+    text: n.s.
+    color: muted_grey
+    show_reason_tooltip: true
+  invalid_zero_shares:
+    text: '!'
+    color: error_red
+    show_reason_tooltip: true
+  share_count_mismatch:
+    text: '!'
+    color: error_red
+    show_reason_tooltip: true
+  currency_mismatch:
+    text: FX!
+    color: error_red
+    show_reason_tooltip: true
+  unit_mismatch:
+    text: Einh!
+    color: error_red
+    show_reason_tooltip: true
+  ambiguous_currency:
+    text: FX?
+    color: error_red
+    show_reason_tooltip: true
+  eps_ads_basis_unverified:
+    text: ADS?
+    color: warn_amber
+    show_reason_tooltip: true
+  not_applicable_type:
+    text: –
+    color: muted_grey
+    show_reason_tooltip: true
+  not_applicable_sector:
+    text: –
+    color: muted_grey
+    show_reason_tooltip: true
+  not_implemented_mvp:
+    text: MVP+
+    color: info_blue
+    show_reason_tooltip: true
+  delisted_no_data:
+    text: DEL
+    color: muted_grey
+    show_reason_tooltip: true
+  ffo_proxy_warning:
+    text: FFO~
+    color: info_blue
+    show_reason_tooltip: true
+  restatement_warning:
+    text: 8-K 4.02
+    color: error_red
+    show_reason_tooltip: true
+  earnings_preview_only:
+    text: 8-K 2.02
+    color: info_blue
+    show_reason_tooltip: true
+  suspect_outlier:
+    text: Pruef!
+    color: warn_amber
+    show_reason_tooltip: true
+catalog_summary:
+  total_metrics: 98
+  total_reason_codes: 38
+  total_xbrl_concepts: 62
+  total_red_flag_rules: 15
+  total_quality_gates: 12
+  total_publish_gates: 6
+  by_group:
+    size_ev: 3
+    valuation: 11
+    historical_range: 5
+    profitability: 10
+    cashflow_efficiency: 8
+    working_capital: 4
+    capital_allocation: 11
+    leverage_liquidity: 8
+    growth_stability: 16
+    bank_special: 10
+    insurance_special: 6
+    reit_special: 6
+  by_mvp_stage:
+    stage1_with_price: 12
+    stage2_edgar_esef: 61
+    stage1_no_price: 22
+    stage3_special: 3
+  total_security_types: 17

@@ -1,22 +1,32 @@
-"""trade_dashboard_app.py – Streamlit Dashboard-Prototyp (MVP v2) fuer Trade.
+"""trade_dashboard_app.py / trade_dashboard_app_v2_1.py – Streamlit Dashboard (MVP v2.1) fuer Trade.
 
 Start:
     pip install -r requirements_dashboard.txt
+    streamlit run trade_dashboard_app_v2_1.py
+    # Im Repo nach Umbenennung zu dashboard_core.py / trade_dashboard_app.py:
     streamlit run trade_dashboard_app.py
 
+Umgebungsvariablen fuer Live-Kurse (Keys NIEMALS im Code oder Repo!):
+    FINNHUB_API_KEY       US REST /quote (Finnhub Gratis-Konto)
+    SPARCERO_API_KEY      EU last-prices per ISIN+MIC (Sparcero)
+    SPARCERO_BASE_URL     Verifizierte Basis-URL aus dem eigenen Sparcero-Test
+                          (optional: SPARCERO_LAST_PRICES_PATH, SPARCERO_AUTH_HEADER,
+                           SPARCERO_AUTH_SCHEME, SPARCERO_PARAM_ISIN,
+                           SPARCERO_PARAM_MIC, SPARCERO_USE_POST)
+
 Design-Prinzipien:
-- Strikt getrennt von Logik (dashboard_core.py).
-- Keine gefaelschten Kurse: Ohne echte Kursdateien (data/prices/) erscheinen
-  ehrliche 'missing_price'-Platzhalter (Layout-Test nur per explizitem Opt-In OFF).
+- Strikt getrennt von Logik (dashboard_core_v2_1.py bzw. dashboard_core.py).
+- Keine gefaelschten Kurse: Live-Abrufe sind Opt-In; ohne Keys/Kurse erscheinen
+  ehrliche Grundcodes (KEY?, CFG?, missing_price). Mock-Modus ist explizit OFF.
+- Attribution "Data by Sparcero" bei EU-Live-Kursen & im Statusbereich sichtbar.
+- Zeitstempel & Verzögerungshinweis "EU: 15 Min. verzögert" bei EU-Quotes.
 - Lightweight Charts v5/v4 (Apache 2.0, TradingView-Attribution/Logo STRIKT AN).
-- Plotly fuer Analyse-Charts (Margen, Bilanz, Universum-Coverage) und Chart-Fallback.
-- Grundcode-Formatter dynamisch aus metric_definitions_v1.yaml (+ v1.1 Addendum).
-- Provenienz-Badges je Kennzahl (fehlende Prototyp-Felder ehrlich markiert).
 - Persoenliche Nutzung, keine Anlageberatung, keine Auto-Trades.
 """
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -24,25 +34,27 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-import dashboard_core as core
+try:
+    import dashboard_core_v2_1 as core
+except ImportError:
+    import dashboard_core as core  # type: ignore
 
 APP_DIR = Path(__file__).resolve().parent
 
 UNIVERSE_DIRS = core.get_candidate_dirs(
     APP_DIR,
     "TRADE_DATA_DIR",
-    [
-        "data/universe_enriched",
-        "data/universe_eu",
-        "data/universe",
-        "data",
-        ".",
-    ],
+    ["data/universe_enriched", "data/universe_eu", "data/universe", "data", "."],
 )
 ANCHOR_DIRS = core.get_candidate_dirs(
     APP_DIR,
     "TRADE_ANCHOR_DIR",
     ["data/prototype", "data", "."],
+)
+SCORES_DIRS = core.get_candidate_dirs(
+    APP_DIR,
+    "TRADE_SCORES_DIR",
+    ["data/scores", "data/prototype", "data", "."],
 )
 CONFIG_DIRS = core.get_candidate_dirs(
     APP_DIR,
@@ -60,9 +72,6 @@ STATIC_LWC_PATHS = [
 ]
 
 
-# ============================================================
-# Gecachte Loader (UI ruft Core auf)
-# ============================================================
 @st.cache_data(show_spinner=False)
 def cached_load_universe():
     return core.load_universe(UNIVERSE_DIRS)
@@ -71,6 +80,11 @@ def cached_load_universe():
 @st.cache_data(show_spinner=False)
 def cached_load_anchors():
     return core.load_anchors(ANCHOR_DIRS)
+
+
+@st.cache_data(show_spinner=False)
+def cached_load_scores():
+    return core.load_scores_if_available(SCORES_DIRS)
 
 
 @st.cache_data(show_spinner=False)
@@ -88,6 +102,12 @@ def cached_load_summaries():
     return core.load_summary_jsons(UNIVERSE_DIRS)
 
 
+def get_live_quote_service() -> core.LiveQuoteService:
+    if "live_quote_service" not in st.session_state:
+        st.session_state["live_quote_service"] = core.LiveQuoteService()
+    return st.session_state["live_quote_service"]
+
+
 def read_local_lwc_js() -> Optional[str]:
     p = core.find_first_existing(STATIC_LWC_PATHS)
     if p and p.is_file():
@@ -99,14 +119,84 @@ def fmt_int_de(n: int) -> str:
     return f"{int(n):,}".replace(",", ".")
 
 
-# ============================================================
-# Seite 1: Cockpit / Overview
-# ============================================================
+def render_live_quote_card(q: core.LiveQuote, metric_cfg: Dict[str, Any]) -> None:
+    rc_meta = core.get_reason_meta(q.reason_code, metric_cfg)
+    price_txt = core.format_live_quote_price(q)
+    ch_txt, ch_color = core.format_live_quote_change(q)
+    ts_txt = core.format_timestamp_de(q.quote_timestamp_utc or q.fetched_at_utc)
+
+    badges = []
+    if q.is_mock:
+        badges.append(core.render_badge_html("MOCK (SYNTHETISCH)", "error", "Keine echten Marktdaten."))
+    elif q.is_stale_cache:
+        badges.append(core.render_badge_html(f"CACHE ALT ({int(q.cache_age_sec)}s)", "warn", q.error_detail))
+    elif q.from_cache:
+        badges.append(core.render_badge_html(f"CACHE TTL ({int(q.cache_age_sec)}s)", "info"))
+    elif q.is_valid:
+        badges.append(core.render_badge_html("LIVE", "ok"))
+
+    if q.delay_minutes > 0:
+        badges.append(core.render_badge_html(q.delay_notice_de or core.EU_DELAY_NOTICE_DE, "warn"))
+    elif q.delay_notice_de:
+        badges.append(core.render_badge_html(q.delay_notice_de, "info"))
+
+    if q.reason_code != "ok":
+        badges.append(
+            core.render_badge_html(
+                f"{rc_meta.get('ui_display', q.reason_code)} ({q.reason_code})",
+                rc_meta.get("severity", "warn"),
+                f"{rc_meta.get('label_de', q.reason_code)}: {q.error_detail or rc_meta.get('description', '')}",
+            )
+        )
+    if q.is_subcurrency_scaled:
+        badges.append(core.render_badge_html(f"Skaliert: {q.currency_raw} → {q.currency} (×0,01)", "info"))
+
+    safe_price = html.escape(price_txt)
+    safe_ch = html.escape(ch_txt)
+    safe_ts = html.escape(ts_txt)
+    safe_attr = html.escape(q.attribution or "—")
+    safe_err = html.escape(q.error_detail or "")
+    err_html = f"<div style='font-size:12px;color:#fbbf24;margin-top:4px;'>{safe_err}</div>" if safe_err else ""
+
+    st.markdown(
+        f"""
+        <div style="border:1px solid #334155;border-radius:10px;padding:12px 16px;background:#0f172a;margin:8px 0 12px 0;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:12px;">
+            <div>
+              <span style="font-size:22px;font-weight:700;color:#f8fafc;">{safe_price}</span>
+              <span style="font-size:15px;font-weight:600;color:{ch_color};margin-left:10px;">{safe_ch}</span>
+            </div>
+            <div>{''.join(badges)}</div>
+          </div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:6px;">
+            Stand: <b>{safe_ts}</b> &nbsp;|&nbsp; Quelle: <b>{safe_attr}</b>
+          </div>
+          {err_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_sparcero_attribution_footer() -> None:
+    st.markdown(
+        f"<div style='font-size:12px;color:#94a3b8;padding:6px 10px;border-left:3px solid #38bdf8;"
+        f"background:rgba(56,189,248,0.06);margin-top:6px;'>"
+        f"<b>{html.escape(core.SPARCERO_ATTRIBUTION)}</b> (EU-Live-Kurse via ISIN+MIC, <b>{html.escape(core.EU_DELAY_NOTICE_DE)}</b>) "
+        f"&nbsp;•&nbsp; US-Quotes: <b>{html.escape(core.FINNHUB_ATTRIBUTION)}</b> (REST <code>/quote</code>)"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
 def page_cockpit(
     uni: pd.DataFrame,
     anchors: pd.DataFrame,
+    scores_df: pd.DataFrame,
+    scores_path: Optional[str],
     file_meta: List[Dict[str, Any]],
     metric_cfg: Dict[str, Any],
+    live_svc: core.LiveQuoteService,
 ) -> None:
     st.header("Cockpit – Markt-Scanner Überblick")
     st.caption("Persönliches Analyse-Tool • Code rechnet, AI kommentiert nur • Keine Anlageberatung • Keine Auto-Trades")
@@ -149,7 +239,7 @@ def page_cockpit(
 
     with tab_own:
         st.info(
-            "Platzhalter (missing_price): Nach Anbindung der EOD-Kursquelle (Empfehlung: EODHD EOD-Plan) "
+            "Hinweis (missing_price für Historien): Nach Anbindung der EOD-Kursquelle (z. B. EODHD / Sparcero EOD) "
             "erscheinen hier Index-Tageskurse, Marktbreite (% über EMA200) und die Score-Verteilung (1–100)."
         )
         if not uni.empty:
@@ -158,15 +248,75 @@ def page_cockpit(
                 st.plotly_chart(fig_t, use_container_width=True)
 
     st.markdown("---")
-    st.subheader("Top-Kandidaten (1–100 Score) – Platzhalter")
-    st.markdown(
-        core.render_badge_html("n.v. (missing_price)", "warn", "Bewertung/Momentum benötigen EOD-Tageskurse.")
-        + " **Keine gefälschten Rankings:** Sobald EOD-Kurse angebunden sind, zeigt dieser Slot die "
-        "Top-Kandidaten nach deterministischem Gesamtscore (1–100), ohne aktives Veto und mit Datenqualität ≥ 70.",
-        unsafe_allow_html=True,
+    st.subheader("Top-Kandidaten mit Live-Kurs & Tagesänderung")
+
+    st_info = live_svc.provider_status()
+    l1, l2, l3, l4 = st.columns([1.4, 1.3, 1.1, 1.2])
+    fetch_live = l1.checkbox(
+        "Live-Kurse abrufen (Opt-In)",
+        value=False,
+        help=f"US: Finnhub /quote (TTL {st_info['ttl_us_sec']}s) • EU: Sparcero last-prices (TTL {st_info['ttl_eu_sec']}s, 15 Min. verzögert).",
     )
+    mock_mode = l2.checkbox(
+        "Mock-Testdaten (OFF, nicht echt)",
+        value=False,
+        help="Nur für UI-Tests ohne API-Keys – alle Kurse werden explizit als MOCK markiert.",
+    )
+    force_refresh = l3.button("Cache aktualisieren", use_container_width=True)
+    if force_refresh:
+        live_svc.cache.clear()
+    l4.caption(
+        f"Finnhub-Key: {'✅' if st_info['finnhub_key_present'] else '❌'} | "
+        f"Sparcero-Key: {'✅' if st_info['sparcero_key_present'] else '❌'} | "
+        f"Sparcero-URL: {'✅' if st_info['sparcero_endpoint_configured'] else '⚠️ leer'}"
+    )
+
+    candidates = core.select_cockpit_candidates(uni, scores_df=scores_df, max_candidates=8)
+    if not scores_df.empty:
+        st.caption(f"Kandidaten-Quelle: `{scores_path}` (deterministische Scores 1–100).")
+    else:
+        st.markdown(
+            core.render_badge_html("Scores: n.v. (missing_price)", "warn", "Noch keine scores_latest.csv gefunden.")
+            + " **Referenz-Kandidaten aus dem geladenen Universum** (US: Finnhub, EU: Sparcero) – "
+            "echte 1–100 Rankings erscheinen automatisch, sobald `scores_latest.csv` vorliegt.",
+            unsafe_allow_html=True,
+        )
+
+    if mock_mode:
+        st.error("ACHTUNG: MOCK-MODUS AKTIV – SYNTHETISCHE TESTKURSE (KEINE ECHTEN MARKTDATEN)!")
+
+    if not candidates:
+        st.warning("Keine Kandidaten gefunden – bitte Universum-CSVs (`TRADE_DATA_DIR`) anschließen.")
+    elif fetch_live or mock_mode:
+        with st.spinner("Lade Live-Quotes (mit TTL-Cache)..."):
+            quotes = live_svc.fetch_quotes_batch(
+                candidates,
+                max_requests=len(candidates),
+                force_refresh=force_refresh,
+                mock_mode=mock_mode,
+            )
+        rows = core.build_cockpit_live_rows(candidates, quotes, metric_cfg=metric_cfg)
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        render_sparcero_attribution_footer()
+    else:
+        preview_rows = [
+            {
+                "Ticker": c.get("ticker") or "—",
+                "Unternehmen": c.get("company_name") or "—",
+                "Markt": f"{c.get('region_group') or '?'} / {c.get('mic') or '—'}",
+                "ISIN": c.get("isin") or "—",
+                "Score (1–100)": f"{c['score_1_100']:.1f}".replace(".", ",") if c.get("score_1_100") is not None else "n.v.",
+                "Live-Kurs": "Opt-In aus",
+                "Tagesänderung": "—",
+                "Anbieter": "Finnhub (/quote)" if c.get("region_group") == "US" else f"Sparcero ({core.EU_DELAY_NOTICE_DE})",
+            }
+            for c in candidates
+        ]
+        st.dataframe(pd.DataFrame(preview_rows), use_container_width=True, hide_index=True)
+        render_sparcero_attribution_footer()
+
     if not anchors.empty:
-        with st.expander("Vorschau: Geladene EDGAR-Anker (nur Fundamentaldaten, noch OHNE Score/Kurse)", expanded=False):
+        with st.expander("Vorschau: Geladene EDGAR-Anker (nur Fundamentaldaten)", expanded=False):
             prev_cols = [c for c in ["ticker", "reporting_currency", "ebit_margin", "net_margin", "fcf_margin", "roe", "cash_conversion", "net_debt_ebitda", "revenue_basis"] if c in anchors.columns]
             st.dataframe(anchors[prev_cols].head(15), use_container_width=True)
 
@@ -177,13 +327,10 @@ def page_cockpit(
         )
 
 
-# ============================================================
-# Seite 2: Universum-Screener (US + Xetra + 30 EU-Dateien!)
-# ============================================================
 def page_screener(uni: pd.DataFrame) -> None:
     st.header("Universum-Screener (US + Xetra + EU)")
     if uni.empty:
-        st.warning("Keine universum_*.csv Dateien gefunden. Siehe README_DASHBOARD.md für Ordnerstruktur.")
+        st.warning("Keine universum_*.csv Dateien gefunden. Siehe README_DASHBOARD_v2_1.md für Ordnerstruktur.")
         return
 
     sec_types = sorted(uni["security_type"].unique().tolist())
@@ -227,7 +374,6 @@ def page_screener(uni: pd.DataFrame) -> None:
         df = df[mask]
 
     if dedup_isin and not df.empty:
-        # Behalte bevorzugt Primärnotierungen, dann Zeilen mit Ticker
         df = df.assign(
             _p_rank=df["is_primary_listing"].astype(str).str.lower().isin(["ja", "true", "1", "yes"]).astype(int),
             _t_rank=df["_has_ticker"].astype(int),
@@ -265,17 +411,19 @@ def page_screener(uni: pd.DataFrame) -> None:
     )
 
 
-# ============================================================
-# Seite 3: Detailseite & Charts (Lightweight Charts + Plotly + Provenienz)
-# ============================================================
-def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, Any]) -> None:
+def page_detail(
+    uni: pd.DataFrame,
+    anchors: pd.DataFrame,
+    metric_cfg: Dict[str, Any],
+    live_svc: core.LiveQuoteService,
+) -> None:
     st.header("Unternehmens-Detailseite, Charts & Provenienz")
 
     anchor_tickers = sorted(anchors["ticker"].dropna().astype(str).unique().tolist()) if not anchors.empty and "ticker" in anchors else []
     uni_tickers = sorted({t.strip() for t in uni["ticker"].dropna().astype(str) if t.strip()})[:300] if not uni.empty else []
     tickers = anchor_tickers + [t for t in uni_tickers if t not in anchor_tickers]
     if not tickers:
-        tickers = ["AAPL", "MSFT", "TSM", "ASML", "JPM", "XOM", "MCD", "INTC", "AMZN", "SHOP"]
+        tickers = ["AAPL", "NVDA", "MSFT", "TSM", "ASML", "JPM", "XOM", "MCD", "INTC", "AMZN", "SHOP"]
 
     c_sel, c_tf, c_type, c_fb = st.columns([2, 1, 1, 1])
     sel_ticker = c_sel.selectbox("Ticker wählen", tickers)
@@ -283,10 +431,13 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
     chart_type = c_type.selectbox("Charttyp", ["candlestick", "line"])
     use_plotly_fb = c_fb.checkbox("Plotly-Fallback", value=False)
 
-    # Stammdaten-Lookup fuer Provenienz-Header
     uni_match = uni[uni["ticker"].astype(str).str.upper() == sel_ticker.upper()] if not uni.empty else pd.DataFrame()
-    isin_val = uni_match["isin"].iloc[0] if not uni_match.empty else ""
-    yf_val = uni_match["yf_symbol"].iloc[0] if not uni_match.empty else ""
+    isin_val = str(uni_match["isin"].iloc[0]) if not uni_match.empty else ""
+    mic_val = str(uni_match["mic"].iloc[0]) if not uni_match.empty else ""
+    region_val = str(uni_match["_region_group"].iloc[0]) if not uni_match.empty else "US"
+    ex_val = str(uni_match["exchange"].iloc[0]) if not uni_match.empty else ""
+    curr_hint = str(uni_match["_currency_norm"].iloc[0]) if not uni_match.empty else ""
+    yf_val = str(uni_match["yf_symbol"].iloc[0]) if not uni_match.empty else ""
 
     anchor_row: Dict[str, Any] = {}
     if not anchors.empty and "ticker" in anchors:
@@ -294,7 +445,6 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
         if not am.empty:
             anchor_row = am.iloc[0].to_dict()
 
-    # Header-Provenienz-Badges
     header_badges = []
     if not uni_match.empty:
         u0 = uni_match.iloc[0]
@@ -302,6 +452,8 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
         header_badges.append(core.render_badge_html(f"Typ: {u0['security_type']}", "info"))
         if u0["isin"]:
             header_badges.append(core.render_badge_html(f"ISIN: {u0['isin']}", "ok" if u0["_isin_valid"] else "error"))
+        if u0["mic"]:
+            header_badges.append(core.render_badge_html(f"MIC: {u0['mic']}", "info"))
         if u0["cik"]:
             header_badges.append(core.render_badge_html(f"CIK: {u0['cik']}", "ok"))
         if u0["_is_subcurrency"]:
@@ -316,7 +468,25 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
     if header_badges:
         st.markdown(" ".join(header_badges), unsafe_allow_html=True)
 
-    # Kursdaten laden – STRIKT KEINE GEFAELSCHTEN KURSE per Default!
+    q1, q2, q3 = st.columns([2, 1.5, 1])
+    load_live_detail = q1.checkbox("Live-Quote abrufen (Finnhub US / Sparcero EU)", value=False, key="detail_live_optin")
+    mock_detail = q2.checkbox("Mock-Live-Quote (OFF, nicht echt)", value=False, key="detail_live_mock")
+    refresh_detail = q3.button("Quote neu laden", key="detail_live_refresh", use_container_width=True)
+    if load_live_detail or mock_detail or refresh_detail:
+        quote = live_svc.get_quote(
+            ticker=sel_ticker,
+            isin=isin_val,
+            mic=mic_val,
+            region_group=region_val,
+            exchange=ex_val,
+            currency_hint=curr_hint or str(anchor_row.get("reporting_currency") or ""),
+            force_refresh=refresh_detail,
+            mock_mode=mock_detail,
+        )
+        render_live_quote_card(quote, metric_cfg)
+        if quote.provider == "sparcero":
+            render_sparcero_attribution_footer()
+
     price_df, is_real, price_rc, price_flags, price_path = core.load_prices_for_ticker(
         PRICES_DIRS, sel_ticker, isin=isin_val, yf_symbol=yf_val
     )
@@ -378,12 +548,11 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
                     height=535,
                 )
         else:
-            # Sauberer Platzhalter-Kasten mit Attribution-Hinweis
             st.markdown(
                 """
                 <div style="border:1px dashed #475569;border-radius:10px;padding:36px 24px;background:#0f172a;text-align:center;color:#94a3b8;">
                   <div style="font-size:16px;font-weight:600;color:#e2e8f0;margin-bottom:8px;">
-                    Lightweight Charts v5 Slot (Apache 2.0) – wartet auf echte EOD-Kursquelle
+                    Lightweight Charts v5 Slot (Apache 2.0) – wartet auf echte EOD-Kursdatei
                   </div>
                   <div style="font-size:13px;line-height:1.6;">
                     Erwarteter Pfad: <code>data/prices/&lt;TICKER&gt;.parquet</code> oder <code>.csv</code><br>
@@ -395,7 +564,6 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
                 unsafe_allow_html=True,
             )
 
-        # Echte Plotly Analyse-Charts aus anker_kennzahlen.csv (funktionieren sofort ohne Kurse!)
         if anchor_row:
             st.subheader("Analyse-Charts (Plotly – echte EDGAR-Ankerdaten)")
             pc1, pc2 = st.columns(2)
@@ -440,15 +608,15 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
                 badge = core.render_badge_html(res["reason_code"], res["severity"], f"{res['label_de']}: {res['description']}")
                 st.markdown(
                     f"<div style='display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding:5px 0;'>"
-                    f"<span style='font-size:13px;color:#cbd5e1;'>{label}</span>"
-                    f"<span style='font-weight:700;color:{res['color_hex']};'>{res['display']} {badge}</span>"
+                    f"<span style='font-size:13px;color:#cbd5e1;'>{html.escape(label)}</span>"
+                    f"<span style='font-weight:700;color:{res['color_hex']};'>{html.escape(res['display'])} {badge}</span>"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
 
             with st.expander("Provenienz-Details (Quelle / Stand / Formelversion)", expanded=False):
                 prov_rows = []
-                for mid, label, _ in metric_specs[:8]:
+                for mid, _, _ in metric_specs[:8]:
                     rc = core.infer_anchor_metric_reason(anchor_row, mid, metric_cfg)
                     prov_rows.append(core.build_provenance_dict(anchor_row, mid, rc, formula_version=metric_cfg["formula_version"]))
                 st.dataframe(pd.DataFrame(prov_rows), use_container_width=True)
@@ -464,18 +632,36 @@ def page_detail(uni: pd.DataFrame, anchors: pd.DataFrame, metric_cfg: Dict[str, 
     s_cols[3].metric("Momentum (10 %)", "n.v. / 100", "missing_price")
 
 
-# ============================================================
-# Seite 4: Datenstatus & Qualität
-# ============================================================
 def page_data_quality(
     uni: pd.DataFrame,
     file_meta: List[Dict[str, Any]],
     summaries: Dict[str, Any],
     metric_sources: List[str],
+    live_svc: core.LiveQuoteService,
 ) -> None:
     st.header("Datenstatus & Coverage je Börse")
-    st.caption(f"Geladene Konfigurationsquellen: {', '.join(metric_sources) if metric_sources else 'eingebauter Fallback (metric_definitions_v1.yaml nicht gefunden)'}")
+    st.caption(f"Geladene Konfigurationsquellen: {', '.join(metric_sources) if metric_sources else 'eingebauter Fallback'}")
 
+    st.subheader("Live-Quote-Anbieter (Finnhub US + Sparcero EU)")
+    ls = live_svc.provider_status()
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("FINNHUB_API_KEY", "gesetzt" if ls["finnhub_key_present"] else "fehlt (KEY?)")
+    k2.metric("SPARCERO_API_KEY", "gesetzt" if ls["sparcero_key_present"] else "fehlt (KEY?)")
+    k3.metric("SPARCERO_BASE_URL", "konfiguriert" if ls["sparcero_endpoint_configured"] else "fehlt (CFG?)")
+    k4.metric("Cache (TTL US/EU)", f"{ls['ttl_us_sec']}s / {ls['ttl_eu_sec']}s")
+    st.caption(
+        f"Cache-Statistik: {ls['cache_stats']} • EU-Verzögerung: {ls['eu_delay_minutes']} Min. • "
+        f"Hinweis: API-Keys werden niemals angezeigt oder geloggt."
+    )
+    if not ls["sparcero_endpoint_configured"]:
+        st.warning(
+            "SPARCERO_BASE_URL ist nicht gesetzt: Aus Sicherheitsgründen wird SPARCERO_API_KEY niemals "
+            "an eine geratene Domain geschickt. Bitte die verifizierte Basis-URL aus dem eigenen "
+            "Sparcero-Test per Umgebungsvariable setzen (Details in README_DASHBOARD_v2_1.md)."
+        )
+    render_sparcero_attribution_footer()
+
+    st.markdown("---")
     checks = core.run_data_quality_checks(uni, summaries)
     st.subheader("Automatische Qualitäts- & Regressions-Checks")
     for ch in checks:
@@ -504,9 +690,6 @@ def page_data_quality(
             st.write("Keine Dateien geladen.")
 
 
-# ============================================================
-# Seite 5: Methodik, Grundcodes & Konfiguration
-# ============================================================
 def page_methodik(metric_cfg: Dict[str, Any], scoring_cfg: Optional[dict], scoring_path: Optional[str]) -> None:
     st.header("Methodik, Grundcode-Katalog & Konfiguration")
     st.markdown(
@@ -535,17 +718,17 @@ def page_methodik(metric_cfg: Dict[str, Any], scoring_cfg: Optional[dict], scori
         st.info("scoring_config_v1.yaml nicht gefunden (oder PyYAML fehlt). Bitte unter `config/` ablegen.")
 
 
-# ============================================================
-# Hauptprogramm
-# ============================================================
 def main() -> None:
-    st.set_page_config(page_title="Trade – Markt-Scanner (MVP v2)", layout="wide")
+    st.set_page_config(page_title="Trade – Markt-Scanner (MVP v2.1)", layout="wide")
 
     uni, file_meta, load_warnings = cached_load_universe()
     anchors, _ = cached_load_anchors()
+    scores_df, scores_path = cached_load_scores()
     metric_cfg, metric_sources = cached_load_metric_config()
     scoring_cfg, scoring_path = cached_load_scoring_config()
     summaries = cached_load_summaries()
+    live_svc = get_live_quote_service()
+    ls = live_svc.provider_status()
 
     st.sidebar.title("Trade Scanner")
     st.sidebar.caption(f"MVP v{core.SCHEMA_VERSION} • Formel {metric_cfg['formula_version']}")
@@ -564,19 +747,24 @@ def main() -> None:
     )
     st.sidebar.markdown("---")
     st.sidebar.caption(f"Universum: {fmt_int_de(len(uni))} Zeilen / {len(file_meta)} Dateien")
-    st.sidebar.caption("Keine gefälschten Kurse • Keine Anlageberatung • Keine Auto-Trades")
+    st.sidebar.caption(
+        f"Live US (Finnhub): {'Key OK' if ls['finnhub_key_present'] else 'Key fehlt'} • "
+        f"EU (Sparcero): {'OK' if (ls['sparcero_key_present'] and ls['sparcero_endpoint_configured']) else 'prüfen'}"
+    )
+    st.sidebar.caption(f"{core.SPARCERO_ATTRIBUTION} • {core.EU_DELAY_NOTICE_DE}")
+    st.sidebar.caption("Keine Anlageberatung • Keine Auto-Trades")
 
     for w in load_warnings:
         st.sidebar.warning(w)
 
     if page == "Cockpit":
-        page_cockpit(uni, anchors, file_meta, metric_cfg)
+        page_cockpit(uni, anchors, scores_df, scores_path, file_meta, metric_cfg, live_svc)
     elif page == "Screener":
         page_screener(uni)
     elif page == "Detail & Charts":
-        page_detail(uni, anchors, metric_cfg)
+        page_detail(uni, anchors, metric_cfg, live_svc)
     elif page == "Datenstatus":
-        page_data_quality(uni, file_meta, summaries, metric_sources)
+        page_data_quality(uni, file_meta, summaries, metric_sources, live_svc)
     elif page == "Signale / Scanner":
         st.header("Signale / Einstiegs-Setups (Stufe 2 – Platzhalter)")
         st.info("Wartet auf EOD-Kursquelle (`missing_price`). Setzt später die 4 Einstiegs-Setups aus `scoring_config_v1.yaml` inkl. 'Warum?'-Expander um.")
