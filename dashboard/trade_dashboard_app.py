@@ -9,10 +9,8 @@ Start:
 Umgebungsvariablen fuer Live-Kurse (Keys NIEMALS im Code oder Repo!):
     FINNHUB_API_KEY       US REST /quote (Finnhub Gratis-Konto)
     SPARCERO_API_KEY      EU last-prices per ISIN+MIC (Sparcero)
-    SPARCERO_BASE_URL     Verifizierte Basis-URL aus dem eigenen Sparcero-Test
-                          (optional: SPARCERO_LAST_PRICES_PATH, SPARCERO_AUTH_HEADER,
-                           SPARCERO_AUTH_SCHEME, SPARCERO_PARAM_ISIN,
-                           SPARCERO_PARAM_MIC, SPARCERO_USE_POST)
+    SPARCERO_BASE_URL     Optional; Default verifiziert:
+                          https://mifid.sparcero.com/api/1.0 (leer = Abruf aus)
 
 Design-Prinzipien:
 - Strikt getrennt von Logik (dashboard_core_v2_1.py bzw. dashboard_core.py).

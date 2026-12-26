@@ -103,21 +103,10 @@ class _MockAPIHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(payload).encode("utf-8"))
             return
 
-        if parsed.path.endswith("/last-prices"):
-            isin = (qs.get("isin") or [""])[0]
-            mic = (qs.get("mic") or [""])[0]
-            payload = {
-                "data": [
-                    {
-                        "isin": isin,
-                        "mic": mic,
-                        "price": 238.40 if mic == "XETR" else 61.80,
-                        "previous_close": 236.00 if mic == "XETR" else 62.50,
-                        "currency": "EUR",
-                        "timestamp": "2026-12-25T23:45:00Z",
-                    }
-                ]
-            }
+        if parsed.path.endswith("/last-prices/") or parsed.path.endswith("/last-prices"):
+            pair = (qs.get("pairs") or [""])[0]
+            mic, _, isin = pair.partition(":")
+            payload = {isin: {mic: {"EUR": {"p": 238.40 if mic == "XETR" else 61.80, "t": 1798242300}}}}
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -304,9 +293,10 @@ class TestLiveQuotesMock(unittest.TestCase):
             q_eu = svc.get_quote(ticker="SAP", isin=MOCK_ISIN_XETR, mic="XETR", region_group="EU")
             self.assertTrue(q_eu.is_valid)
             self.assertAlmostEqual(q_eu.price, 238.40)
-            self.assertEqual(_MockAPIHandler.last_headers.get("Authorization"), f"Bearer {MOCK_KEY_SPARCERO}")
-            self.assertIn(f"isin={MOCK_ISIN_XETR}", _MockAPIHandler.last_path)
-            self.assertIn("mic=XETR", _MockAPIHandler.last_path)
+            self.assertNotIn("Authorization", _MockAPIHandler.last_headers)
+            self.assertIn(f"pairs=XETR%3A{MOCK_ISIN_XETR}", _MockAPIHandler.last_path)
+            self.assertIn(f"api_key={MOCK_KEY_SPARCERO}", _MockAPIHandler.last_path)
+            self.assertNotIn(MOCK_KEY_SPARCERO, json.dumps(q_eu.__dict__, default=str))
             self.assertEqual(q_eu.attribution, "Data by Sparcero")
             self.assertEqual(q_eu.delay_minutes, 15)
 
@@ -346,6 +336,25 @@ class TestLiveQuotesMock(unittest.TestCase):
         self.assertEqual(core.format_metric_with_reason(0.254, "pct_1f", "ok")["display"], "25,4 %")
         self.assertEqual(core.format_metric_with_reason(None, "pct_1f", "api_key_missing")["display"], "KEY?")
         self.assertEqual(core.format_metric_with_reason(None, "pct_1f", "api_endpoint_unconfigured")["display"], "CFG?")
+
+
+    def test_10_sparcero_official_nested_format_and_defaults(self):
+        cfg = core.SparceroConfig.from_env()
+        self.assertEqual(cfg.base_url, "https://mifid.sparcero.com/api/1.0")
+        self.assertEqual(cfg.last_prices_path, "cgi/last-prices/")
+        q = core.parse_sparcero_last_price_payload(
+            payload={MOCK_ISIN_XETR: {"XETR": {"EUR": {"p": 181.82, "t": 1798242300}}}},
+            isin=MOCK_ISIN_XETR, mic="XETR", ticker="SAP", region_group="EU",
+            symbol_key=f"EU:{MOCK_ISIN_XETR}:XETR", fetched_at_utc="2026-12-26T00:00:00Z")
+        self.assertTrue(q.is_valid)
+        self.assertAlmostEqual(q.price, 181.82)
+        self.assertEqual(q.currency, "EUR")
+        self.assertEqual(q.attribution, "Data by Sparcero")
+        miss = core.parse_sparcero_last_price_payload(
+            payload={MOCK_ISIN_XETR: {"XPAR": {"EUR": {"p": 1.0, "t": 1798242300}}}},
+            isin=MOCK_ISIN_XETR, mic="XETR", ticker="SAP", region_group="EU",
+            symbol_key=f"EU:{MOCK_ISIN_XETR}:XETR", fetched_at_utc="2026-12-26T00:00:00Z")
+        self.assertEqual(miss.reason_code, "quote_not_found")
 
 
 if __name__ == "__main__":

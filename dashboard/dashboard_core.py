@@ -10,9 +10,13 @@ Prinzipien:
 - Live-Kurse (v2.1): Finnhub REST /quote (US) + Sparcero last-prices per ISIN+MIC (EU).
   API-Keys werden ausschliesslich aus FINNHUB_API_KEY und SPARCERO_API_KEY gelesen,
   niemals hardcoded, niemals geloggt und in Fehlermeldungen geschwaerzt.
-- Sicherheit Sparcero-Endpoint: Weil in diesem Stand keine verifizierte Sparcero-Base-URL
-  hinterlegt war, bleibt SPARCERO_BASE_URL leer (kein Versand des Keys an geratene Domains).
-  Bei fehlender URL liefert der Client ehrlich 'api_endpoint_unconfigured'.
+- Sparcero-Endpoint (verifiziert 26.12.2026 aus offizieller Doku
+  https://sparcero.com/apis/eu-uk-exchanges): Basis https://mifid.sparcero.com/api/1.0,
+  GET cgi/last-prices/?pairs=MIC:ISIN&api_key=... (bis 500 Paare), Antwort
+  verschachtelt ISIN -> MIC -> Waehrung -> {p: Preis, t: Zeitstempel}.
+  Der Key steht laut Doku als Query-Parameter in der URL: nur serverseitig
+  verwenden, niemals loggen/anzeigen; Fehlermeldungen schwaerzen ihn.
+  SPARCERO_BASE_URL kann die Basis ueberschreiben; leer = api_endpoint_unconfigured.
 - Grundcode-Formatter liest metric_definitions_v1_2.yaml (Fallback: v1 + v1.1 Addendum),
   inkl. eingebautem Fallback fuer alle Grundcodes.
 - Attribution: "Data by Sparcero" fuer EU-Live-Kurse, TradingView attributionLogo: true
@@ -79,6 +83,8 @@ ENV_LIVE_TTL_ERROR = "LIVE_QUOTE_ERROR_TTL_SEC"
 FINNHUB_DEFAULT_BASE_URL = "https://finnhub.io/api/v1"
 FINNHUB_ATTRIBUTION = "Data by Finnhub"
 SPARCERO_ATTRIBUTION = "Data by Sparcero"
+SPARCERO_DEFAULT_BASE_URL = "https://mifid.sparcero.com/api/1.0"
+SPARCERO_DEFAULT_LAST_PRICES_PATH = "cgi/last-prices/"
 EU_DELAY_MINUTES = 15
 EU_DELAY_NOTICE_DE = "EU: 15 Min. verzögert"
 US_DELAY_NOTICE_DE = "US: Echtzeit / API-Zeitstempel"
@@ -368,12 +374,13 @@ class FinnhubConfig:
 class SparceroConfig:
     """Konfiguration fuer Sparcero last-prices (EU, ISIN+MIC).
 
-    WICHTIG: base_url ist bewusst standardmaessig leer (''). Trage deine im
-    Sparcero-Konto-Test verifizierte Basis-URL ueber SPARCERO_BASE_URL ein.
-    Solange sie leer ist, wird der API-Key nicht versendet.
+    Default ist die verifizierte offizielle Basis-URL (siehe Modulkopf).
+    SPARCERO_BASE_URL ueberschreibt sie; leer schaltet den Abruf ehrlich
+    mit api_endpoint_unconfigured ab. Auth-Header-Felder bleiben nur aus
+    Kompatibilitaet bestehen: Die Doku erwartet api_key als Query-Parameter.
     """
-    base_url: str = ""
-    last_prices_path: str = "last-prices"
+    base_url: str = SPARCERO_DEFAULT_BASE_URL
+    last_prices_path: str = SPARCERO_DEFAULT_LAST_PRICES_PATH
     auth_header: str = "Authorization"
     auth_scheme: str = "Bearer"  # leer lassen fuer rohen Header (z. B. X-API-Key: <key>)
     param_isin: str = "isin"
@@ -387,8 +394,8 @@ class SparceroConfig:
     @classmethod
     def from_env(cls) -> "SparceroConfig":
         return cls(
-            base_url=os.environ.get(ENV_SPARCERO_BASE_URL, "").strip().rstrip("/"),
-            last_prices_path=os.environ.get(ENV_SPARCERO_LAST_PRICES_PATH, "last-prices").strip().lstrip("/"),
+            base_url=os.environ.get(ENV_SPARCERO_BASE_URL, SPARCERO_DEFAULT_BASE_URL).strip().rstrip("/"),
+            last_prices_path=os.environ.get(ENV_SPARCERO_LAST_PRICES_PATH, SPARCERO_DEFAULT_LAST_PRICES_PATH).strip().lstrip("/"),
             auth_header=os.environ.get(ENV_SPARCERO_AUTH_HEADER, "Authorization").strip(),
             auth_scheme=os.environ.get(ENV_SPARCERO_AUTH_SCHEME, "Bearer").strip(),
             param_isin=os.environ.get(ENV_SPARCERO_PARAM_ISIN, "isin").strip() or "isin",
@@ -655,7 +662,20 @@ def parse_sparcero_last_price_payload(
     )
 
     records: List[Dict[str, Any]] = []
-    if isinstance(payload, list):
+    if isinstance(payload, dict) and isinstance(payload.get(isin_u), dict):
+        # Offizielles Format: {ISIN: {MIC: {CCY: {"p": Preis, "t": Zeit}}}}
+        by_mic = payload[isin_u]
+        by_ccy = by_mic.get(mic_u)
+        if not isinstance(by_ccy, dict) or not by_ccy:
+            return LiveQuote(**base, reason_code="quote_not_found", error_detail=f"Sparcero lieferte keinen Kurs fuer {isin_u}/{mic_u}.")
+        ccy = (currency_hint or "").strip().upper()
+        if ccy not in by_ccy:
+            ccy = sorted(by_ccy.keys())[0]
+        leaf = by_ccy.get(ccy) or {}
+        if not isinstance(leaf, dict):
+            return LiveQuote(**base, reason_code="api_parse_error", error_detail="Unerwartetes Sparcero-JSON-Format (Waehrungsebene).")
+        records = [{"isin": isin_u, "mic": mic_u, "price": leaf.get("p"), "currency": ccy, "timestamp": leaf.get("t")}]
+    elif isinstance(payload, list):
         records = [x for x in payload if isinstance(x, dict)]
     elif isinstance(payload, dict):
         for container_key in ("data", "results", "prices", "items", "quotes", "last_prices"):
@@ -866,19 +886,14 @@ class SparceroClient:
                 ),
             )
 
-        auth_val = f"{self.config.auth_scheme} {api_key}".strip() if self.config.auth_scheme else api_key
-        headers = {self.config.auth_header: auth_val}
         base_url = self.config.full_last_prices_url
-
+        # Dokumentiert: GET .../cgi/last-prices/?pairs=MIC:ISIN&api_key=...
+        # Key nur in dieser Request-URL an die konfigurierte Basis, nie in
+        # source_endpoint/Fehlermeldungen (dort greift _redact_secret).
+        query = urllib.parse.urlencode({"pairs": f"{mic_u}:{isin_u}", "api_key": api_key})
+        url = f"{base_url}?{query}"
         try:
-            if self.config.use_post:
-                body = json.dumps({self.config.param_isin: isin_u, self.config.param_mic: mic_u}).encode("utf-8")
-                headers["Content-Type"] = "application/json"
-                status, payload = self._http_fn(url=base_url, headers=headers, method="POST", body_bytes=body, timeout_sec=self.config.timeout_sec)
-            else:
-                query = urllib.parse.urlencode({self.config.param_isin: isin_u, self.config.param_mic: mic_u})
-                url = f"{base_url}?{query}"
-                status, payload = self._http_fn(url=url, headers=headers, method="GET", timeout_sec=self.config.timeout_sec)
+            status, payload = self._http_fn(url=url, headers={}, method="GET", timeout_sec=self.config.timeout_sec)
         except urllib.error.HTTPError as exc:
             rc = _map_http_status_to_reason(int(exc.code))
             return LiveQuote(**base_err, reason_code=rc, error_detail=_redact_secret(f"Sparcero HTTP {exc.code}", api_key))
