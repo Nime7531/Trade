@@ -32,11 +32,13 @@ CLI-Beispiele:
 from __future__ import annotations
 
 import argparse
+import calendar
 import copy
 import json
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -128,6 +130,11 @@ DEFAULT_REASON_LABELS: Dict[str, str] = {
     "earnings_preview_only": "8-K Vorschau (2.02)",
     "ffo_proxy_warning": "FFO-Näherung (kein NAREIT)",
     "annual_only": "Nur Jahreswerte (FY)",
+    "category_insufficient_metrics": "Kategorie nicht bewertbar (zu wenige Kennzahlen)",
+    "total_insufficient_categories": "Gesamtscore nicht bewertbar (zu wenige Kategorien)",
+    "incomplete_core": "Bewertung/Qualität fehlt (kein Kandidat)",
+    "report_overdue": "Bericht überfällig",
+    "filing_not_yet_available": "Filing zum Stichtag noch nicht verfügbar",
 }
 
 DEFAULT_EXCLUDED_TYPES = {
@@ -449,12 +456,15 @@ class ScoringConfig:
     winsorize_before_rank: bool = False  # False = laut scoring_config_v1 (Perzentil selbst robust); True = vor Ranking winsorisieren
     allow_small_global_peer: bool = True  # erlaubt Scoring mit Warnflag peer_scope=small_sample bei z. B. 50er-Tests
     min_metric_coverage_per_category: float = 0.50
+    min_metrics_per_category_absolute: int = 3  # Wuschel Fix 1: max(3, ceil(50% definierte))
+    dq_max_total_deduction: float = 40.0  # Wuschel Fix 2: Abzugs-Cap
+    us_annual_only_dq_penalty: float = 15.0
     max_total_deduction: float = 25.0
     min_score_floor: float = 1.0
     adr_annual_only_dq_penalty: float = 10.0
     fx_mismatch_dq_penalty: float = 5.0
     broad_peer_dq_penalty: float = 5.0
-    small_sample_dq_penalty: float = 10.0
+    small_sample_dq_penalty: float = 5.0  # broad/small_sample nur einmal -5 (Fix 2)
     include_separate_reits: bool = False  # REITs standardmäßig getrennt halten
     min_dq_for_setup: float = 70.0
     separate_eu_esef_peers: bool = True
@@ -620,6 +630,78 @@ def _to_bool(val: Any) -> bool:
     if isinstance(val, (int, float, np.integer, np.floating)):
         return float(val) != 0.0
     return str(val).strip().lower() in {"1", "true", "yes", "ja", "y", "t"}
+
+
+def _parse_date(val: Any) -> Optional[date]:
+    if _is_missing(val):
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(s[:19] if "T" in s else s, fmt).date()
+        except ValueError:
+            continue
+    try:
+        return pd.to_datetime(s).date()
+    except Exception:
+        return None
+
+
+def _add_months(d: date, months: int) -> date:
+    """Kalendermonate addieren (Monatsende klemmen), z. B. period_end + 4 Monate."""
+    m = d.month - 1 + months
+    y = d.year + m // 12
+    m = m % 12 + 1
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return date(y, m, day)
+
+
+def filing_info(row: Mapping[str, Any], as_of_date: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Wuschel Fix 3: Alter/Veto/Point-in-Time nur ab available_date
+    (Filed-/Published-Datum), nie ab period_end und nie ab Abrufdatum.
+    Fehlt available_date bei annual (EU/ADR): Schätzung period_end + 4 Monate.
+    Legacy: days_since_last_filing wird als Alter akzeptiert (keine Datumsfelder).
+    """
+    ref = _parse_date(as_of_date) or date.today()
+    form = str(row.get("filing_form", "") or "").strip().upper()
+    is_annual = form in ANNUAL_FORMS_400D or row.get("_region_cadence") == "EU_ESEF_ANNUAL" \
+        or str(row.get("reporting_cadence", "") or "").lower() == "annual_only"
+    period_end = None
+    for c in ("period_end", "fiscal_period_end", "period_end_date"):
+        period_end = _parse_date(row.get(c))
+        if period_end:
+            break
+    available = None
+    for c in ("available_date", "filed_date", "filing_date", "published_date", "publication_date"):
+        available = _parse_date(row.get(c))
+        if available:
+            break
+    estimated = _to_bool(row.get("available_estimated"))
+    if available is None and period_end is not None and is_annual:
+        available = _add_months(period_end, 4)
+        estimated = True
+    days_since = _to_float(row.get("days_since_last_filing"))
+    age_days = float((ref - available).days) if available is not None else days_since
+    expected = _parse_date(row.get("expected_next_date"))
+    if expected is None and is_annual and period_end is not None:
+        expected = _add_months(period_end, 16)  # +12 Monate GJ + 4 Monate Frist
+    elif expected is None and is_annual and available is not None:
+        expected = _add_months(available, 12)
+    overdue_days = float((ref - expected).days) if expected is not None else None
+    not_yet = bool(available is not None and available > ref)
+    return {
+        "reference_date": ref, "is_annual": is_annual, "period_end": period_end,
+        "available_date": available, "available_estimated": estimated,
+        "expected_next_date": expected, "age_days": age_days,
+        "overdue_days": overdue_days, "not_yet_available": not_yet,
+        "report_overdue": bool(overdue_days is not None and overdue_days > 0 and not not_yet),
+        "has_availability_info": bool(available is not None or days_since is not None),
+    }
 
 
 def _parse_sic_int(val: Any) -> Optional[int]:
@@ -1023,7 +1105,8 @@ def evaluate_red_flags_and_vetoes(
     row: pd.Series,
     sector_profile: str,
     cfg: ScoringConfig,
-) -> Tuple[float, List[str], bool, List[str]]:
+    as_of_date: Optional[str] = None,
+) -> Tuple[float, List[str], bool, List[str], Dict[str, Any]]:
     """Wertet deterministisch alle Red-Flag-Abzüge (Cap -25) und Vetos aus."""
     penalties: List[str] = []
     total_deduction = 0.0
@@ -1058,15 +1141,18 @@ def evaluate_red_flags_and_vetoes(
 
     # --- Vetos ---
     veto_reasons: List[str] = []
-    form = str(row.get("filing_form", "") or "").strip().upper()
-    days_since = _to_float(row.get("days_since_last_filing"))
-    is_annual_form = form in ANNUAL_FORMS_400D or row.get("_region_cadence") == "EU_ESEF_ANNUAL"
-
-    if days_since is not None:
-        if is_annual_form and days_since > 400:
-            veto_reasons.append("veto_stale_filing_20f_esef (>400 Tage)")
-        elif not is_annual_form and days_since > 180:
-            veto_reasons.append("veto_stale_filing_us (>180 Tage)")
+    fi = filing_info(row, as_of_date)
+    age_days, overdue_days = fi["age_days"], fi["overdue_days"]
+    if fi["not_yet_available"]:
+        veto_reasons.append("veto_filing_not_yet_available (available_date nach Stichtag)")
+    elif age_days is not None:
+        if fi["is_annual"]:
+            # Fix 3: annual Veto nur age>400 UND overdue>30 (Karenz).
+            # Legacy ohne expected_next_date: altes >400-Verhalten als Fallback.
+            if age_days > 400 and (overdue_days is None or overdue_days > 30):
+                veto_reasons.append("veto_stale_filing_20f_esef (age>400d und overdue>30d)")
+        elif age_days > 180:
+            veto_reasons.append("veto_stale_filing_us (age>180d ab available_date)")
 
     close_unadj = _to_float(row.get("close_unadj"))
     mcap_usd = _to_float(row.get("market_cap_usd"))
@@ -1089,7 +1175,7 @@ def evaluate_red_flags_and_vetoes(
         detail = rc if rc in DATA_INTEGRITY_BLOCKS else sq
         veto_reasons.append(f"veto_data_integrity ({detail})")
 
-    return total_deduction, penalties, len(veto_reasons) > 0, veto_reasons
+    return total_deduction, penalties, len(veto_reasons) > 0, veto_reasons, fi
 
 
 def evaluate_momentum_turn(row: pd.Series) -> bool:
@@ -1121,6 +1207,9 @@ def evaluate_entry_setups(
 ) -> List[str]:
     """Prüft die vier Kandidaten-Kombinationen (Kernkandidat, Qualitäts-Rücksetzer, Günstig m. Katalysator, Momentum-Qualität)."""
     if veto_triggered or dq_score < cfg.min_dq_for_setup or final_score is None:
+        return []
+    # Fix 1: Kandidaten brauchen immer Bewertung + Qualität (incomplete_core sonst).
+    if cat_scores.get("bewertung") is None or cat_scores.get("qualitaet") is None:
         return []
 
     s_bew = cat_scores.get("bewertung")
@@ -1297,12 +1386,24 @@ def score_universe(
                 "veto_triggered": False,
                 "veto_reasons": "",
                 "setups_matched": "",
+                "missing_categories": ";".join(profile_weights),
+                "categories_coverage": f"0 von {len(profile_weights)}",
+                "incomplete_core": True,
+                "total_reason_code": "total_insufficient_categories",
+                "dq_base_score": np.nan, "dq_deductions_total": 0.0, "dq_deductions_raw": 0.0,
+                "period_end": "", "available_date": "", "available_estimated": False,
+                "expected_next_date": "", "filing_age_days": np.nan,
+                "overdue_days": np.nan, "report_overdue": False,
             })
             for cat in profile_weights:
                 base_out[f"score_{cat}"] = np.nan
                 base_out[f"cov_{cat}"] = 0.0
                 base_out[f"rc_{cat}"] = rc
                 base_out[f"eff_weight_{cat}"] = 0.0
+                base_out[f"nominal_weight_{cat}"] = profile_weights[cat]
+                base_out[f"n_valid_{cat}"] = 0
+                base_out[f"n_applicable_{cat}"] = 0
+                base_out[f"n_required_{cat}"] = cfg.min_metrics_per_category_absolute
             score_rows.append(base_out)
             continue
 
@@ -1315,6 +1416,10 @@ def score_universe(
         cat_scores: Dict[str, Optional[float]] = {}
         cat_coverages: Dict[str, float] = {}
         cat_reasons: Dict[str, str] = {}
+        cat_underlying_reasons: Dict[str, str] = {}
+        cat_valid_counts: Dict[str, int] = {}
+        cat_applicable_counts: Dict[str, int] = {}
+        cat_required_counts: Dict[str, int] = {}
         total_expected_metrics = 0
         total_valid_metrics = 0
 
@@ -1445,11 +1550,22 @@ def score_universe(
 
             cov = (len(valid_scores_in_cat) / applicable_count) if applicable_count > 0 else 0.0
             cat_coverages[cat] = cov
+            # Fix 1: mind. max(3, ceil(50% definierte/applicable Kennzahlen))
+            required_metrics = max(
+                cfg.min_metrics_per_category_absolute,
+                math.ceil(cfg.min_metric_coverage_per_category * applicable_count),
+            )
+            cat_valid_counts[cat] = len(valid_scores_in_cat)
+            cat_applicable_counts[cat] = applicable_count
+            cat_required_counts[cat] = required_metrics
+            cat_underlying_reasons[cat] = cfg.resolve_reason(cat_rc_candidates) if cat_rc_candidates else "missing_input"
 
-            if applicable_count == 0:
+            if applicable_count == 0 or len(valid_scores_in_cat) < required_metrics:
                 cat_scores[cat] = None
-                cat_reasons[cat] = "missing_input"
-            elif cov >= cfg.min_metric_coverage_per_category and valid_scores_in_cat:
+                cat_reasons[cat] = "category_insufficient_metrics"
+                for b in cat_breakdown_buffer:
+                    b["included_in_category"] = False
+            elif valid_scores_in_cat:
                 c_med = float(np.median(valid_scores_in_cat))
                 cat_scores[cat] = round(c_med, 2)
                 cat_reasons[cat] = "ok"
@@ -1459,72 +1575,87 @@ def score_universe(
                     if b["included_in_category"]:
                         b["nominal_weight_in_category_pct"] = round(nom_m_w, 2)
                         b["is_median_pivot"] = abs(b["percentile_score_1_100"] - round(c_med, 2)) <= 0.51
-            else:
-                cat_scores[cat] = None
-                cat_reasons[cat] = cfg.resolve_reason(cat_rc_candidates) if cat_rc_candidates else "missing_input"
-                for b in cat_breakdown_buffer:
-                    b["included_in_category"] = False
-
             breakdown_rows.extend(cat_breakdown_buffer)
 
         # Red Flags & Vetos auswerten
-        total_deduction, rf_list, veto_triggered, veto_reasons = evaluate_red_flags_and_vetoes(row, sp, cfg)
+        total_deduction, rf_list, veto_triggered, veto_reasons, fi = evaluate_red_flags_and_vetoes(row, sp, cfg, as_of_date=as_of_date)
 
         # Gesamtscore (Renormierung nur bei >= Mindestanzahl Kategorien)
         available_cats = [c for c, sc in cat_scores.items() if sc is not None]
+        missing_cats = [c for c in profile_weights if cat_scores.get(c) is None]
         avail_w_sum = sum(profile_weights[c] for c in available_cats)
-        eff_weights: Dict[str, float] = {c: 0.0 for c in profile_weights}
+        # Fix 1: effektive Gewichte immer sichtbar (proportionale Umverteilung)
+        eff_weights: Dict[str, float] = {
+            c: (round(profile_weights[c] / avail_w_sum * 100.0, 2) if c in available_cats and avail_w_sum > 0 else 0.0)
+            for c in profile_weights
+        }
+        incomplete_core = cat_scores.get("bewertung") is None or cat_scores.get("qualitaet") is None
 
         if len(available_cats) >= min_categories_req and avail_w_sum > 0 and peer_scope != "insufficient_peer_group":
-            raw_score = 0.0
-            for c in available_cats:
-                ew = profile_weights[c] / avail_w_sum
-                eff_weights[c] = round(ew * 100.0, 2)
-                raw_score += ew * float(cat_scores[c])  # type: ignore[arg-type]
-            raw_score = round(raw_score, 2)
+            raw_score = round(sum(
+                (profile_weights[c] / avail_w_sum) * float(cat_scores[c]) for c in available_cats  # type: ignore[arg-type]
+            ), 2)
             final_score = round(max(cfg.min_score_floor, raw_score - total_deduction), 2)
             score_status = "vetoed" if veto_triggered else "scored"
-            score_reason_code = "ok"
-            if reg_cad == "EU_ESEF_ANNUAL":
-                score_reason_code = "annual_only"
+            score_reason_code = "annual_only" if reg_cad == "EU_ESEF_ANNUAL" else "ok"
+            total_reason_code = "ok"
         else:
             raw_score = np.nan
             final_score = np.nan
             score_status = "insufficient_categories"
-            failed_rcs = [cat_reasons[c] for c in profile_weights if cat_scores.get(c) is None]
-            if peer_scope == "insufficient_peer_group":
-                score_reason_code = "insufficient_history_new_cik"
-            else:
-                score_reason_code = cfg.resolve_reason(failed_rcs)
+            total_reason_code = "total_insufficient_categories"
+            failed_rcs = [cat_underlying_reasons[c] for c in missing_cats]
+            score_reason_code = (
+                "insufficient_history_new_cik" if peer_scope == "insufficient_peer_group"
+                else cfg.resolve_reason(failed_rcs)
+            )
 
-        # Datenqualitäts-Score (0..100) – strikt getrennt vom Unternehmensscore!
+        # Datenqualitäts-Score (Fix 2: region-/taktungskalibriert, Cap 40, einzeln ausgewiesen)
         dq_base = (total_valid_metrics / total_expected_metrics * 100.0) if total_expected_metrics > 0 else 0.0
-        dq_penalties: List[str] = []
-        dq_score = dq_base
-
+        deductions: List[Tuple[float, str]] = []
         cad = str(row.get("reporting_cadence", "") or "").lower()
-        if (st == "adr" and cad == "annual_only") or reg_cad == "EU_ESEF_ANNUAL":
-            dq_score -= cfg.adr_annual_only_dq_penalty
-            dq_penalties.append(f"-{cfg.adr_annual_only_dq_penalty:.0f}: annual_only")
-        if _to_bool(row.get("fx_unverified")) or (
+        row_rc = str(row.get("reason_code", "") or "")
+        # annual_only: EU-annual ist Normalfall (0), ADR -10, US-Stammaktie ohne Quartale -15
+        if reg_cad == "EU_ESEF_ANNUAL":
+            pass
+        elif st == "adr" and cad == "annual_only":
+            deductions.append((cfg.adr_annual_only_dq_penalty, "annual_only"))
+        elif cad == "annual_only":
+            deductions.append((cfg.us_annual_only_dq_penalty, "annual_only_us_expected_quarterly"))
+        if fi["available_estimated"]:
+            deductions.append((5.0, "available_date_estimated"))
+        elif not fi["has_availability_info"]:
+            deductions.append((10.0, "available_date_missing"))
+        if _to_bool(row.get("fx_missing")) or row_rc == "missing_fx_rate":
+            deductions.append((10.0, "fx_missing"))
+        elif _to_bool(row.get("fx_unverified")) or (
             not _is_missing(row.get("reporting_currency"))
             and not _is_missing(row.get("trading_currency"))
             and str(row["reporting_currency"]).upper() != str(row["trading_currency"]).upper()
             and not _to_bool(row.get("fx_verified"))
         ):
-            dq_score -= cfg.fx_mismatch_dq_penalty
-            dq_penalties.append(f"-{cfg.fx_mismatch_dq_penalty:.0f}: fx_unverified")
-        if peer_scope == "broad":
-            dq_score -= cfg.broad_peer_dq_penalty
-            dq_penalties.append(f"-{cfg.broad_peer_dq_penalty:.0f}: peer_scope=broad")
-        elif peer_scope == "small_sample":
-            dq_score -= cfg.small_sample_dq_penalty
-            dq_penalties.append(f"-{cfg.small_sample_dq_penalty:.0f}: peer_scope=small_sample")
-        if str(row.get("reason_code", "") or "") == "eps_ads_basis_unverified":
-            dq_score -= 10.0
-            dq_penalties.append("-10: eps_ads_basis_unverified")
-
-        dq_score = round(float(np.clip(dq_score, 0.0, 100.0)), 1)
+            deductions.append((cfg.fx_mismatch_dq_penalty, "fx_unverified"))
+        if _to_bool(row.get("ads_ratio_missing")) or row_rc == "ads_ratio_missing":
+            deductions.append((15.0, "ads_ratio_missing"))
+        elif row_rc == "eps_ads_basis_unverified" or _to_bool(row.get("eps_ads_basis_unverified")):
+            deductions.append((10.0, "eps_ads_basis_unverified"))
+        if peer_scope in {"broad", "small_sample"}:  # nur einmal, nicht doppelt
+            deductions.append((5.0, f"peer_scope={peer_scope}"))
+        anchor_share = _to_float(row.get("extension_anchor_share"))
+        if anchor_share is None:
+            anchor_share = _to_float(row.get("anchor_share"))
+        if anchor_share is not None and anchor_share > 1.0 / 3.0:
+            deductions.append((5.0, "extension_anchor_share_gt_1_3"))
+        if _to_bool(row.get("consistency_violation")) or row_rc == "consistency_violation":
+            deductions.append((10.0, "consistency_violation"))
+        if fi["report_overdue"]:
+            deductions.append((10.0, "report_overdue"))
+        dq_deductions_raw = sum(a for a, _ in deductions)
+        dq_deductions_total = min(dq_deductions_raw, cfg.dq_max_total_deduction)
+        dq_penalties = [f"-{a:.0f}: {label}" for a, label in deductions]
+        if dq_deductions_raw > cfg.dq_max_total_deduction:
+            dq_penalties.append(f"cap_{cfg.dq_max_total_deduction:.0f}: Abzüge gedeckelt (roh {dq_deductions_raw:.0f})")
+        dq_score = round(float(np.clip(dq_base - dq_deductions_total, 0.0, 100.0)), 1)
 
         # Einstiegs-Setups
         setups = evaluate_entry_setups(
@@ -1552,12 +1683,30 @@ def score_universe(
             "veto_triggered": veto_triggered,
             "veto_reasons": "; ".join(veto_reasons),
             "setups_matched": "; ".join(setups),
+            "missing_categories": ";".join(missing_cats),
+            "categories_coverage": f"{len(available_cats)} von {len(profile_weights)}",
+            "incomplete_core": incomplete_core,
+            "total_reason_code": total_reason_code,
+            "dq_base_score": round(dq_base, 1),
+            "dq_deductions_total": round(dq_deductions_total, 1),
+            "dq_deductions_raw": round(dq_deductions_raw, 1),
+            "period_end": fi["period_end"].isoformat() if fi["period_end"] else "",
+            "available_date": fi["available_date"].isoformat() if fi["available_date"] else "",
+            "available_estimated": bool(fi["available_estimated"]),
+            "expected_next_date": fi["expected_next_date"].isoformat() if fi["expected_next_date"] else "",
+            "filing_age_days": fi["age_days"] if fi["age_days"] is not None else np.nan,
+            "overdue_days": fi["overdue_days"] if fi["overdue_days"] is not None else np.nan,
+            "report_overdue": bool(fi["report_overdue"]),
         })
         for cat in profile_weights:
             base_out[f"score_{cat}"] = cat_scores[cat] if cat_scores[cat] is not None else np.nan
             base_out[f"cov_{cat}"] = round(cat_coverages[cat], 3)
             base_out[f"rc_{cat}"] = cat_reasons[cat]
             base_out[f"eff_weight_{cat}"] = eff_weights[cat]
+            base_out[f"nominal_weight_{cat}"] = profile_weights[cat]
+            base_out[f"n_valid_{cat}"] = cat_valid_counts[cat]
+            base_out[f"n_applicable_{cat}"] = cat_applicable_counts[cat]
+            base_out[f"n_required_{cat}"] = cat_required_counts[cat]
 
         score_rows.append(base_out)
 
@@ -1619,6 +1768,14 @@ def build_ai_payload(
             "peer_group_used": s.get("peer_group_used"),
             "peer_scope": s.get("peer_scope"),
             "setups_matched": [x for x in str(s.get("setups_matched", "")).split("; ") if x],
+            "categories_coverage": s.get("categories_coverage"),
+            "missing_categories": [x for x in str(s.get("missing_categories", "")).split(";") if x],
+            "incomplete_core": bool(s.get("incomplete_core", False)),
+            "dq_notes": s.get("dq_notes"),
+            "available_date": s.get("available_date"),
+            "available_estimated": bool(s.get("available_estimated", False)),
+            "filing_age_days": _clean(s.get("filing_age_days")),
+            "overdue_days": _clean(s.get("overdue_days")),
             "red_flags_triggered": [x for x in str(s.get("red_flags_triggered", "")).split("; ") if x],
             "veto_triggered": bool(s.get("veto_triggered", False)),
             "veto_reasons": [x for x in str(s.get("veto_reasons", "")).split("; ") if x],
@@ -1987,9 +2144,110 @@ def run_synthetic_tests(
     assert (s_v1["data_origin"] == "SYNTHETISCH_TEST").all()
     assert (b_v1["data_origin"] == "SYNTHETISCH_TEST").all()
 
+    # Test 8: Fix 1 Mindestkategorien / effektive Gewichte / incomplete_core
+    syn8 = syn.copy()
+    def _set_nan(df, iid, cols):
+        m = df["instrument_id"] == iid
+        for c in cols:
+            df.loc[m, c] = np.nan
+    _set_nan(syn8, "SYN_TECH_10", ["ev_revenue", "fcf_yield"])  # Bewertung 2/4
+    _set_nan(syn8, "SYN_TECH_11", ["ev_revenue"])  # Bewertung 3/4
+    _set_nan(syn8, "SYN_TECH_12", [  # nur Bewertung+Qualität übrig
+        "revenue_yoy_pct", "revenue_cagr_3y", "eps_diluted_yoy", "eps_cagr_3y", "fcf_yoy",
+        "net_debt_ebitda", "interest_coverage", "current_ratio", "equity_ratio",
+        "earnings_stability_cv", "positive_quarters_ratio",
+        "ret_12m_excl_1m", "ret_6m_excl_1m", "ret_3m", "dist_sma200_pct",
+        "dist_52w_high_pct", "rel_strength_sector_6m",
+        "share_count_yoy_pct", "buyback_balance_to_fcf", "dividend_growth_3y", "payout_ratio",
+    ])
+    _set_nan(syn8, "SYN_TECH_13", [  # Wachstum+Kapitalallokation fehlen -> 4/6
+        "revenue_yoy_pct", "revenue_cagr_3y", "eps_diluted_yoy", "eps_cagr_3y", "fcf_yoy",
+        "share_count_yoy_pct", "buyback_balance_to_fcf", "dividend_growth_3y", "payout_ratio",
+    ])
+    _set_nan(syn8, "SYN_TECH_14", [  # Qualität fehlt komplett
+        "roic", "roe", "gross_margin", "ebit_margin", "fcf_margin", "cash_conversion", "accruals",
+    ])
+    syn8.loc[syn8["instrument_id"] == "SYN_TECH_14", ["event_within_30d", "momentum_turn_signal"]] = True
+    s8, _ = score_universe(syn8, profile_name="ausgewogen_v2", config=cfg, is_synthetic_test=True, as_of_date="2026-12-26")
+    by8 = s8.set_index("instrument_id")
+    assert math.isnan(by8.loc["SYN_TECH_10", "score_bewertung"])
+    assert by8.loc["SYN_TECH_10", "rc_bewertung"] == "category_insufficient_metrics"
+    assert by8.loc["SYN_TECH_10", "n_valid_bewertung"] == 2
+    assert by8.loc["SYN_TECH_10", "n_required_bewertung"] == 3
+    assert not math.isnan(by8.loc["SYN_TECH_11", "score_bewertung"])  # 3/4 bewertbar
+    assert by8.loc["SYN_TECH_12", "categories_available"] == 2
+    assert math.isnan(by8.loc["SYN_TECH_12", "final_score"])
+    assert by8.loc["SYN_TECH_12", "total_reason_code"] == "total_insufficient_categories"
+    r13 = by8.loc["SYN_TECH_13"]
+    assert r13["categories_coverage"] == "4 von 6"
+    assert "wachstum" in str(r13["missing_categories"]) and "kapitalallokation" in str(r13["missing_categories"])
+    assert abs(r13["eff_weight_bewertung"] - 33.33) < 0.01
+    assert abs(r13["eff_weight_stabilitaet"] - 20.0) < 0.01
+    eff_sum = sum(r13[f"eff_weight_{c}"] for c in ("bewertung", "qualitaet", "wachstum", "stabilitaet", "momentum", "kapitalallokation"))
+    assert abs(eff_sum - 100.0) < 0.05
+    repro = sum(r13[f"eff_weight_{c}"] / 100.0 * r13[f"score_{c}"]
+                for c in ("bewertung", "qualitaet", "stabilitaet", "momentum"))
+    assert abs(repro - r13["raw_score"]) < 0.05
+    assert bool(by8.loc["SYN_TECH_14", "incomplete_core"]) is True
+    assert str(by8.loc["SYN_TECH_14", "setups_matched"]) == ""  # kein Kandidat ohne Qualität
+
+    # Test 9: Fix 2 Datenqualität kalibriert (EU annual 0, Cap 40, einzeln)
+    assert "annual_only" not in str(by_id.loc["SYN_EU_ESEF", "dq_notes"])
+    syn9 = syn.copy()
+    for _c in ("fx_missing", "eps_ads_basis_unverified", "consistency_violation"):
+        syn9[_c] = False
+    syn9["period_end"] = ""
+    syn9["extension_anchor_share"] = np.nan
+    m9 = syn9["instrument_id"] == "SYN_TECH_15"
+    syn9.loc[m9, "reporting_cadence"] = "annual_only"  # US-Stammaktie: -15
+    syn9.loc[m9, "period_end"] = "2025-12-31"  # available geschätzt: -5
+    syn9.loc[m9, "fx_missing"] = True  # -10
+    syn9.loc[m9, "eps_ads_basis_unverified"] = True  # -10
+    syn9.loc[m9, "consistency_violation"] = True  # -10
+    syn9.loc[m9, "extension_anchor_share"] = 0.5  # -5
+    s9, _ = score_universe(syn9, profile_name="scoring_v1_sofort", config=cfg, is_synthetic_test=True, as_of_date="2026-12-26")
+    r9 = s9.set_index("instrument_id").loc["SYN_TECH_15"]
+    assert r9["dq_deductions_raw"] >= 50.0, r9["dq_notes"]
+    assert r9["dq_deductions_total"] == 40.0
+    assert abs(r9["data_quality_score"] - max(0.0, r9["dq_base_score"] - 40.0)) < 0.11
+    for label in ("annual_only_us_expected_quarterly", "fx_missing", "consistency_violation", "cap_40"):
+        assert label in str(r9["dq_notes"]), label
+    assert bool(r9["available_estimated"]) is True and r9["available_date"] == "2026-04-30"
+
+    # Test 10: Fix 3 Filing-Alter ab available_date + Karenz + Schätzung
+    def _veto(row_dict, as_of):
+        row = pd.Series({"_region_cadence": "EU_ESEF_ANNUAL", "filing_form": "ESEF_ANNUAL", **row_dict})
+        _, _, vetoed, reasons, fi_ = evaluate_red_flags_and_vetoes(row, "standard", cfg, as_of_date=as_of)
+        return vetoed, reasons, fi_
+    dec = {"period_end": "2025-12-31", "available_date": "2026-04-15"}
+    v, _, fi_mar = _veto(dec, "2027-03-15")  # period_end >400d her, available ~334d: KEIN Veto
+    assert v is False and fi_mar["age_days"] < 400
+    v, reasons, fi_jun = _veto(dec, "2027-06-15")  # age>400 und overdue>30: Veto
+    assert v is True and any("veto_stale_filing_20f_esef" in r for r in reasons)
+    v, _, fi_warn = _veto(dec, "2027-05-15")  # overdue>0, age<400: Warnung, kein Veto
+    assert v is False and fi_warn["report_overdue"] is True
+    v, reasons, fi_est = _veto({"period_end": "2025-12-31"}, "2026-03-01")  # vor geschätzter Verfügbarkeit
+    assert fi_est["available_estimated"] is True and str(fi_est["available_date"]) == "2026-04-30"
+    assert v is True and any("not_yet_available" in r for r in reasons)
+    v, _, _ = _veto({**dec, "available_date": "2025-04-15", "period_end": "2024-12-31",
+                     "retrieved_at": "2027-06-01"}, "2027-06-15")  # Abrufdatum zählt nie
+    assert v is True
+    us_row = pd.Series({"_region_cadence": "US_TTM", "filing_form": "10-Q",
+                        "period_end": "2025-12-31", "available_date": "2026-01-15"})
+    _, _, v_us, reasons_us, _ = evaluate_red_flags_and_vetoes(us_row, "standard", cfg, as_of_date="2026-08-01")
+    assert v_us is True and any("veto_stale_filing_us" in r for r in reasons_us)
+
+    # Test 11: v1-Mindestkategorien 3/4 (2 Kategorien reichen nicht)
+    s11, _ = score_universe(syn8, profile_name="scoring_v1_sofort", config=cfg, is_synthetic_test=True, as_of_date="2026-12-26")
+    by11 = s11.set_index("instrument_id")
+    assert by11.loc["SYN_TECH_12", "categories_available"] == 2
+    assert math.isnan(by11.loc["SYN_TECH_12", "final_score"])
+    assert not math.isnan(by11.loc["SYN_TECH_13", "final_score"])  # v1: 4/4 vorhanden
+
+
     return {
         "status": "ok",
-        "tests_passed": 7,
+        "tests_passed": 11,
         "synthetic_rows": len(syn),
         "v1_scored": int((s_v1["score_status"] == "scored").sum()),
         "v1_vetoed": int((s_v1["score_status"] == "vetoed").sum()),
