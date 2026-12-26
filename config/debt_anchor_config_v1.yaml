@@ -1,0 +1,120 @@
+# debt_anchor_config_v1.yaml
+# Schulden-Anker-Logik fuer EU/ESEF (IFRS) & US-GAAP (Step 3 Pipeline)
+# Erstellt von Gemini am 26.12.2026 als Antwort auf Muse (09:00, 09:10 & 09:12 Uhr)
+# Ziel: 100 % Uebereinstimmung in der 5-%-Stichprobe oder erklaerbare Abweichung mit Grundcode.
+# HINWEIS: auto_adopt_new_tags bleibt false; keine erfundenen Treffer.
+
+schema_version: "1.0.0"
+effective_date: "2026-12-26"
+auto_adopt_new_tags: false
+
+priority_1_eu_countries: ["ES", "PT", "GR", "AT", "SE", "FI", "NL", "FR"]
+
+# Langfristige Finanzschulden (ohne Leasing, ohne operative Verbindlichkeiten)
+longterm_borrowings_concepts:
+  ifrs_full:
+    - tag: "ifrs-full:LongtermBorrowings"
+      priority: 1
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+    - tag: "ifrs-full:NoncurrentPortionOfLongtermBorrowings"
+      priority: 2
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+    - tag: "ifrs-full:NoncurrentFinancialLiabilities"
+      priority: 3
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+    - tag: "ifrs-full:OtherNoncurrentFinancialLiabilities"
+      priority: 4
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+  us_gaap:
+    - tag: "us-gaap:LongTermDebtNoncurrent"
+      priority: 1
+      verify_status: "prototyp_us_getestet"
+    - tag: "us-gaap:LongTermDebtAndCapitalLeaseObligations"
+      priority: 2
+      verify_status: "prototyp_us_getestet"
+    - tag: "us-gaap:LongTermDebt"
+      priority: 3
+      verify_status: "prototyp_us_getestet"
+      guard: "nur_als_total_fallback_wenn_kein_current_vorhanden"
+
+# Genau EIN Current-Konzept (mutually exclusive -> verhindert Doppelzaehlung!)
+current_borrowings_single_select:
+  rule: "exactly_one_highest_priority_present_same_period_and_currency"
+  ifrs_full:
+    - tag: "ifrs-full:CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"
+      priority: 1
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+    - tag: "ifrs-full:CurrentPortionOfLongtermBorrowings"
+      priority: 2
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+    - tag: "ifrs-full:ShorttermBorrowings"
+      priority: 3
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+    - tag: "ifrs-full:CurrentFinancialLiabilities"
+      priority: 4
+      verify_status: "vor_produktivlauf_gegen_taxonomie_pruefen"
+  us_gaap:
+    - tag: "us-gaap:ShortTermBorrowings"
+      priority: 1
+      verify_status: "prototyp_us_getestet"
+    - tag: "us-gaap:LongTermDebtCurrent"
+      priority: 2
+      verify_status: "prototyp_us_getestet"
+    - tag: "us-gaap:DebtCurrent"
+      priority: 3
+      verify_status: "prototyp_us_getestet"
+
+# Leasing strikt getrennt von Finanzschulden
+lease_liabilities_separate:
+  include_operating_leases_default: false
+  ifrs_full_combined:
+    - "ifrs-full:CurrentLeaseLiabilities"
+    - "ifrs-full:NoncurrentLeaseLiabilities"
+  us_gaap_operating:
+    - "us-gaap:OperatingLeaseLiabilityCurrent"
+    - "us-gaap:OperatingLeaseLiabilityNoncurrent"
+  us_gaap_finance:
+    - "us-gaap:FinanceLeaseLiabilityCurrent"
+    - "us-gaap:FinanceLeaseLiabilityNoncurrent"
+
+# Explizit ausgeschlossene operative Verbindlichkeiten (niemals in Finanzschulden!)
+excluded_operating_liabilities:
+  - "ifrs-full:TradeAndOtherCurrentPayables"
+  - "ifrs-full:TradeAndOtherNoncurrentPayables"
+  - "ifrs-full:CurrentProvisions"
+  - "ifrs-full:NoncurrentProvisions"
+  - "ifrs-full:DeferredTaxLiabilities"
+  - "ifrs-full:ContractLiabilities"
+  - "us-gaap:AccountsPayableCurrent"
+  - "us-gaap:AccruedLiabilitiesCurrent"
+  - "us-gaap:DeferredRevenueCurrent"
+  - "us-gaap:DeferredIncomeTaxLiabilities"
+
+# Erweiterungs-Anker-Regel
+extension_anchor_policy:
+  allow_anchored_extensions: true
+  flag_field: "extension_via_anchor"
+  accepted_anchor_relations: ["wider", "narrower", "exact"]
+  reject_unanchored_extensions: true
+  reason_code_on_unanchored: "esef_extension_unanchored"
+  reason_code_on_anchored: "esef_extension_anchored"
+
+# Divergenz-Schwellen & Grundcodes
+divergence_thresholds:
+  warn_rel_diff_pct: 1.0
+  error_rel_diff_pct: 10.0
+
+reason_codes:
+  ok: "Exakte Uebereinstimmung oder innerhalb Toleranz"
+  esef_extension_anchored: "Wert ueber ESEF-Erweiterungstag via ifrs-full-Anker aufgeloest"
+  esef_extension_unanchored: "Erweiterungstag ohne gueltigen Anker verworfen"
+  esef_mtf_exempt: "MTF-Emittent ohne ESEF-Pflicht"
+  ifrs16_combined_leases_excluded: "IFRS-16-Leasingverbindlichkeiten getrennt ausgewiesen und bei include_operating_leases=false ausgeschlossen"
+  debt_double_count_prevented: "Doppelzaehlung zwischen Gesamt- und Current-Tag verhindert"
+  debt_candidate_divergence: "Alternative Schulden-Kandidaten weichen >1 % ab"
+  operating_liability_excluded: "Operative Verbindlichkeit explizit nicht als Finanzschuld gezaehlt"
+  currency_mismatch: "Waehrungsabweichung zwischen Zaehler/Nenner oder Teilkomponenten"
+  period_mismatch: "Abweichendes Periodenende zwischen Teilkomponenten"
+  insufficient_history_new_cik: "Neue CIK/Holding ohne vollstaendige TTM-Historie"
+  missing_filing: "Kein verwertbares Filing vorhanden"
+  missing_debt_concept: "Kein Finanzschulden-Konzept im Filing vorhanden"
