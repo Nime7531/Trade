@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trade – Analyse Cockpit (Entwurf)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #0b0f17; color: #e5e7eb; font-family: system-ui, -apple-system, sans-serif; }
+    .card { background: #131926; border: 1px solid #1f2937; border-radius: 14px; }
+    .badge-ok { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .badge-warn { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge-err { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .nav-btn.active { background: #1d4ed8; color: #ffffff; }
+    .bar-bg { background: #1f2937; border-radius: 9999px; height: 8px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="border-b border-gray-800 bg-[#0d121d] sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white">T</div>
+        <div>
+          <h1 class="text-base font-semibold leading-tight">Trade Analyse Cockpit</h1>
+          <p class="text-xs text-amber-400">Frontend-Entwurf · DEMO / MOCK-DATEN (keine Live-API-Calls)</p>
+        </div>
+      </div>
+
+      <!-- Navigation -->
+      <nav class="flex items-center gap-1 bg-gray-900/80 p-1 rounded-xl border border-gray-800">
+        <button class="nav-btn active px-3 py-1.5 rounded-lg text-xs font-medium transition" data-tab="overview">Cockpit</button>
+        <button class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white transition" data-tab="candidates">Kandidaten</button>
+        <button class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white transition" data-tab="scorecard">Detail-Scorecard</button>
+        <button class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white transition" data-tab="quality">Datenqualität</button>
+      </nav>
+
+      <!-- Live-Source Badges -->
+      <div class="hidden md:flex items-center gap-2 text-xs">
+        <span class="px-2.5 py-1 rounded-full bg-gray-800 border border-gray-700 text-gray-300">
+          US: <strong class="text-white">Finnhub</strong> (Env)
+        </span>
+        <span class="px-2.5 py-1 rounded-full bg-gray-800 border border-gray-700 text-gray-300">
+          EU: <strong class="text-white">Sparcero</strong> (Env)
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- TAB 1: COCKPIT / OVERVIEW -->
+    <section id="tab-overview" class="space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="card p-4">
+          <p class="text-xs text-gray-400">Analysiertes Universum (Beispiel)</p>
+          <p class="text-2xl font-bold mt-1">1.016</p>
+          <p class="text-xs text-emerald-400 mt-1">Operative Emittenten (Step-3-Test)</p>
+        </div>
+        <div class="card p-4">
+          <p class="text-xs text-gray-400">High-Score Kandidaten (&ge; 80)</p>
+          <p class="text-2xl font-bold mt-1 text-blue-400">3</p>
+          <p class="text-xs text-gray-400 mt-1">Aus Demo-Liste (Score 1–100)</p>
+        </div>
+        <div class="card p-4">
+          <p class="text-xs text-gray-400">Audit-Abdeckung (5-%-Stichprobe)</p>
+          <p class="text-2xl font-bold mt-1 text-emerald-400">96,4 %</p>
+          <p class="text-xs text-gray-400 mt-1">Exakt oder mit Reason Code erklärt</p>
+        </div>
+        <div class="card p-4">
+          <p class="text-xs text-gray-400">Publish-Gate Status</p>
+          <p class="text-lg font-bold mt-1 text-amber-400">HOLD_REVIEW</p>
+          <p class="text-xs text-gray-400 mt-1">Wartet auf v2-Schulden-Anker &amp; EU-Tags</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="card p-5 lg:col-span-2">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-sm font-semibold">Live-Kurse (Schnittstellen-Vorschau)</h2>
+            <span class="text-xs text-gray-400">US: Finnhub · EU: Sparcero</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="text-xs text-gray-400 border-b border-gray-800">
+                <tr>
+                  <th class="text-left pb-2">Ticker</th>
+                  <th class="text-left pb-2">Unternehmen</th>
+                  <th class="text-left pb-2">Region / Quelle</th>
+                  <th class="text-right pb-2">Kurs (Demo)</th>
+                  <th class="text-right pb-2">Tag</th>
+                  <th class="text-right pb-2">Score</th>
+                </tr>
+              </thead>
+              <tbody id="overview-ticker-body" class="divide-y divide-gray-800/70"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card p-5">
+          <h2 class="text-sm font-semibold mb-4">Ø Scoring je Kategorie (1–100)</h2>
+          <div id="category-bars" class="space-y-4"></div>
+          <p class="text-xs text-gray-500 mt-5">
+            Hinweis: US-TTM-Daten und EU-ESEF-Jahresdaten werden in Peer-Gruppen strikt getrennt bewertet.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: KANDIDATENLISTE -->
+    <section id="tab-candidates" class="hidden space-y-4">
+      <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <input id="search-input" type="text" placeholder="Ticker oder Name filtern…"
+                 class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500" />
+          <select id="region-filter" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white">
+            <option value="ALL">Alle Regionen</option>
+            <option value="US">Nur US (Finnhub)</option>
+            <option value="EU">Nur EU (Sparcero)</option>
+          </select>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-gray-400">
+          <label for="min-score">Min. Score:</label>
+          <input id="min-score" type="range" min="0" max="90" value="0" class="accent-blue-500" />
+          <span id="min-score-val" class="font-mono text-white w-6">0</span>
+        </div>
+      </div>
+
+      <div class="card p-5 overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-xs text-gray-400 border-b border-gray-800">
+            <tr>
+              <th class="text-left pb-2">Ticker</th>
+              <th class="text-left pb-2">Name</th>
+              <th class="text-left pb-2">Quelle</th>
+              <th class="text-right pb-2">Qualität</th>
+              <th class="text-right pb-2">Wachstum</th>
+              <th class="text-right pb-2">Bilanz</th>
+              <th class="text-right pb-2">Bewertung</th>
+              <th class="text-right pb-2">Gesamt</th>
+              <th class="text-left pb-2 pl-4">Reason Codes</th>
+              <th class="text-right pb-2">Aktion</th>
+            </tr>
+          </thead>
+          <tbody id="candidates-body" class="divide-y divide-gray-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: DETAIL-SCORECARD -->
+    <section id="tab-scorecard" class="hidden space-y-6">
+      <div id="scorecard-content" class="space-y-6"></div>
+    </section>
+
+    <!-- TAB 4: DATENQUALITÄT & REASON CODES -->
+    <section id="tab-quality" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="card p-5">
+          <h2 class="text-sm font-semibold mb-3">Aktive Reason Codes &amp; Bedeutung</h2>
+          <div class="space-y-2 text-xs">
+            <div class="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-gray-900/70 border border-gray-800">
+              <span class="badge-ok px-2 py-0.5 rounded font-mono shrink-0">ok</span>
+              <span class="text-gray-300">Exakte Übereinstimmung oder innerhalb Audit-Toleranz (0,5 %). Steht immer exklusiv allein.</span>
+            </div>
+            <div class="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-gray-900/70 border border-gray-800">
+              <span class="badge-warn px-2 py-0.5 rounded font-mono shrink-0">esef_extension_anchored</span>
+              <span class="text-gray-300">Wert über ESEF-Erweiterungstag via gültigem <code class="text-white">ifrs-full</code>-Anker aufgelöst.</span>
+            </div>
+            <div class="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-gray-900/70 border border-gray-800">
+              <span class="badge-warn px-2 py-0.5 rounded font-mono shrink-0">ifrs16_combined_leases_excluded</span>
+              <span class="text-gray-300">IFRS-16-Leasingverbindlichkeiten getrennt ausgewiesen und aus Finanzschulden ausgeschlossen.</span>
+            </div>
+            <div class="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-gray-900/70 border border-gray-800">
+              <span class="badge-err px-2 py-0.5 rounded font-mono shrink-0">esef_extension_unanchored</span>
+              <span class="text-gray-300">Erweiterungstag ohne gültigen Anker – wird strikt verworfen (keine erfundenen Werte).</span>
+            </div>
+            <div class="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-gray-900/70 border border-gray-800">
+              <span class="badge-err px-2 py-0.5 rounded font-mono shrink-0">debt_double_count_prevented</span>
+              <span class="text-gray-300">Doppelzählung zwischen <code class="text-white">LongTermDebt</code> (Gesamt) und Current-Tag verhindert.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-5">
+          <h2 class="text-sm font-semibold mb-3">API-Anbindung &amp; Sicherheit (Env-Vars)</h2>
+          <p class="text-xs text-gray-400 mb-3">
+            API-Keys liegen niemals im Frontend-Code, sondern werden serverseitig bzw. über Umgebungsvariablen injiziert:
+          </p>
+          <pre class="bg-gray-950 border border-gray-800 rounded-lg p-3 text-xs text-emerald-300 overflow-x-auto"><code># .env (NICHT ins Git-Repo committen!)
+FINNHUB_API_KEY=&lt;dein_finnhub_key&gt;   # US-Kurse
+SPARCERO_API_KEY=&lt;dein_sparcero_key&gt; # EU-Kurse
+TRADE_DATA_MODE=demo                 # demo | live</code></pre>
+          <div class="mt-4 p-3 rounded-lg bg-blue-950/40 border border-blue-900/50 text-xs text-blue-200">
+            <strong>Transparenz-Regel:</strong> Ohne gesetzte Keys zeigt das Dashboard automatisch den Demo-Status und markiert fehlende Live-Kurse als <code class="text-white">missing_price</code> statt Werte zu schätzen.
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer mit Pflicht-Attribution -->
+  <footer class="border-t border-gray-800 bg-[#0d121d] py-4 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
+      <div>
+        Attribution: <strong class="text-gray-200">Data by Finnhub</strong> (US) &middot;
+        <strong class="text-gray-200">Data by Sparcero</strong> (EU)
+      </div>
+      <div>
+        Hinweis: Reine Analyse- und Entscheidungsunterstützung – keine Anlageberatung. Alle Demo-Werte sind Platzhalter.
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const MOCK_COMPANIES = [
+      {
+        ticker: "MSFT", name: "Microsoft Corp. (Demo)", region: "US", source: "Finnhub",
+        price: 438.20, currency: "USD", changePct: 1.12,
+        scores: { qualitaet: 92, wachstum: 81, bilanz: 90, bewertung: 64, gesamt: 84 },
+        periodBasis: "TTM (US-GAAP)",
+        reasonCodes: ["ok"],
+        rationale: "Hohe Margenstabilität, starke Cash-Conversion und konservative Nettoverschuldung. Bewertung im oberen historischen Band."
+      },
+      {
+        ticker: "SAP.DE", name: "SAP SE (Demo)", region: "EU", source: "Sparcero",
+        price: 234.50, currency: "EUR", changePct: 0.78,
+        scores: { qualitaet: 86, wachstum: 77, bilanz: 84, bewertung: 68, gesamt: 81 },
+        periodBasis: "Annual ESEF (IFRS)",
+        reasonCodes: ["esef_extension_anchored", "ifrs16_combined_leases_excluded"],
+        rationale: "Wiederkehrende Cloud-Umsätze treiben die Qualität. Leasingverbindlichkeiten nach IFRS 16 werden getrennt ausgewiesen."
+      },
+      {
+        ticker: "ASML.AS", name: "ASML Holding N.V. (Demo)", region: "EU", source: "Sparcero",
+        price: 712.80, currency: "EUR", changePct: -0.45,
+        scores: { qualitaet: 94, wachstum: 85, bilanz: 88, bewertung: 61, gesamt: 83 },
+        periodBasis: "Annual ESEF (IFRS)",
+        reasonCodes: ["ok"],
+        rationale: "Technologische Marktstellung mit herausragendem ROIC. Kurzfristige Zyklik im Auftragsbestand beachten."
+      },
+      {
+        ticker: "NVDA", name: "NVIDIA Corp. (Demo)", region: "US", source: "Finnhub",
+        price: 138.90, currency: "USD", changePct: 2.34,
+        scores: { qualitaet: 89, wachstum: 96, bilanz: 91, bewertung: 48, gesamt: 79 },
+        periodBasis: "TTM (US-GAAP)",
+        reasonCodes: ["debt_double_count_prevented"],
+        rationale: "Außergewöhnliches Wachstum bei hoher Profitabilität; Bewertungsscore spiegelt die ambitionierten Multiples wider."
+      },
+      {
+        ticker: "SAN.MC", name: "Banco Santander S.A. (Demo)", region: "EU", source: "Sparcero",
+        price: 4.62, currency: "EUR", changePct: -0.22,
+        scores: { qualitaet: 68, wachstum: 62, bilanz: 59, bewertung: 82, gesamt: 67 },
+        periodBasis: "Annual ESEF (IFRS)",
+        reasonCodes: ["not_applicable_sector", "esef_extension_unanchored"],
+        rationale: "Bank-Sektor: Klassische Industrie-Kennzahlen (EBITDA/Net Debt) sind nicht anwendbar; Bank-Spezialtags in Prüfung."
+      }
+    ];
+
+    let selectedTicker = "MSFT";
+
+    function badgeClass(code) {
+      if (code === "ok") return "badge-ok";
+      if (code.includes("unanchored") || code.includes("double_count") || code.includes("not_applicable")) return "badge-err";
+      return "badge-warn";
+    }
+
+    function scoreColor(val) {
+      if (val >= 80) return "bg-emerald-500";
+      if (val >= 65) return "bg-blue-500";
+      return "bg-amber-500";
+    }
+
+    function renderOverview() {
+      const tbody = document.getElementById("overview-ticker-body");
+      tbody.innerHTML = MOCK_COMPANIES.map(c => `
+        <tr class="hover:bg-gray-800/40 cursor-pointer" onclick="openScorecard('${c.ticker}')">
+          <td class="py-2.5 font-mono font-semibold text-white">${c.ticker}</td>
+          <td class="py-2.5 text-gray-300">${c.name}</td>
+          <td class="py-2.5 text-xs text-gray-400">${c.region} &middot; ${c.source}</td>
+          <td class="py-2.5 text-right font-mono">${c.price.toFixed(2)} ${c.currency}</td>
+          <td class="py-2.5 text-right font-mono ${c.changePct >= 0 ? 'text-emerald-400' : 'text-red-400'}">
+            ${c.changePct >= 0 ? '+' : ''}${c.changePct.toFixed(2)} %
+          </td>
+          <td class="py-2.5 text-right font-bold ${c.scores.gesamt >= 80 ? 'text-emerald-400' : 'text-blue-400'}">${c.scores.gesamt}</td>
+        </tr>
+      `).join("");
+
+      const cats = [
+        ["Qualität", 86], ["Wachstum", 80], ["Bilanzstärke", 82], ["Bewertung", 65]
+      ];
+      document.getElementById("category-bars").innerHTML = cats.map(([label, val]) => `
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-gray-300">${label}</span>
+            <span class="font-mono font-semibold text-white">${val} / 100</span>
+          </div>
+          <div class="bar-bg"><div class="bar-fill ${scoreColor(val)}" style="width:${val}%"></div></div>
+        </div>
+      `).join("");
+    }
+
+    function renderCandidates() {
+      const q = document.getElementById("search-input").value.toLowerCase();
+      const reg = document.getElementById("region-filter").value;
+      const minScore = Number(document.getElementById("min-score").value);
+      document.getElementById("min-score-val").textContent = minScore;
+
+      const filtered = MOCK_COMPANIES.filter(c =>
+        (reg === "ALL" || c.region === reg) &&
+        c.scores.gesamt >= minScore &&
+        (c.ticker.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))
+      ).sort((a, b) => b.scores.gesamt - a.scores.gesamt);
+
+      document.getElementById("candidates-body").innerHTML = filtered.map(c => `
+        <tr class="hover:bg-gray-800/40">
+          <td class="py-2.5 font-mono font-semibold text-white">${c.ticker}</td>
+          <td class="py-2.5 text-gray-300">${c.name}</td>
+          <td class="py-2.5 text-xs text-gray-400">${c.source}</td>
+          <td class="py-2.5 text-right font-mono">${c.scores.qualitaet}</td>
+          <td class="py-2.5 text-right font-mono">${c.scores.wachstum}</td>
+          <td class="py-2.5 text-right font-mono">${c.scores.bilanz}</td>
+          <td class="py-2.5 text-right font-mono">${c.scores.bewertung}</td>
+          <td class="py-2.5 text-right font-bold text-emerald-400">${c.scores.gesamt}</td>
+          <td class="py-2.5 pl-4">
+            <div class="flex flex-wrap gap-1">
+              ${c.reasonCodes.map(rc => `<span class="${badgeClass(rc)} px-1.5 py-0.5 rounded text-[10px] font-mono">${rc}</span>`).join("")}
+            </div>
+          </td>
+          <td class="py-2.5 text-right">
+            <button onclick="openScorecard('${c.ticker}')" class="text-xs text-blue-400 hover:text-blue-300 font-medium">Details &rarr;</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    function renderScorecard() {
+      const c = MOCK_COMPANIES.find(x => x.ticker === selectedTicker) || MOCK_COMPANIES[0];
+      const el = document.getElementById("scorecard-content");
+      el.innerHTML = `
+        <div class="card p-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-3">
+              <span class="font-mono text-2xl font-bold text-white">${c.ticker}</span>
+              <span class="px-2 py-0.5 rounded text-xs bg-gray-800 text-gray-300 border border-gray-700">${c.periodBasis}</span>
+              <span class="px-2 py-0.5 rounded text-xs bg-blue-950 text-blue-300 border border-blue-800">Quelle: ${c.source}</span>
+            </div>
+            <p class="text-sm text-gray-400 mt-1">${c.name}</p>
+          </div>
+          <div class="text-right">
+            <p class="text-xs text-gray-400">Gesamt-Score</p>
+            <p class="text-4xl font-bold text-emerald-400">${c.scores.gesamt}<span class="text-base text-gray-500">/100</span></p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="card p-5 space-y-4">
+            <h3 class="text-sm font-semibold">Teil-Scores (1–100)</h3>
+            ${Object.entries({
+              "Qualität": c.scores.qualitaet,
+              "Wachstum": c.scores.wachstum,
+              "Bilanzstärke": c.scores.bilanz,
+              "Bewertung": c.scores.bewertung
+            }).map(([k, v]) => `
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <span class="text-gray-300">${k}</span>
+                  <span class="font-mono font-semibold text-white">${v} / 100</span>
+                </div>
+                <div class="bar-bg"><div class="bar-fill ${scoreColor(v)}" style="width:${v}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="card p-5 space-y-4">
+            <h3 class="text-sm font-semibold">Begründung &amp; Datenqualität</h3>
+            <p class="text-sm text-gray-300 leading-relaxed">${c.rationale}</p>
+            <div>
+              <p class="text-xs text-gray-400 mb-2">Aktive Reason Codes (kombiniert, nicht überschrieben):</p>
+              <div class="flex flex-wrap gap-2">
+                ${c.reasonCodes.map(rc => `<span class="${badgeClass(rc)} px-2.5 py-1 rounded text-xs font-mono">${rc}</span>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openScorecard(ticker) {
+      selectedTicker = ticker;
+      renderScorecard();
+      switchTab("scorecard");
+    }
+
+    function switchTab(name) {
+      ["overview", "candidates", "scorecard", "quality"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+      });
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === name);
+      });
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById("search-input").addEventListener("input", renderCandidates);
+    document.getElementById("region-filter").addEventListener("change", renderCandidates);
+    document.getElementById("min-score").addEventListener("input", renderCandidates);
+
+    renderOverview();
+    renderCandidates();
+    renderScorecard();
+  </script>
+</body>
+</html>
