@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0c0f14">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f14">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f8fa">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230c0f14'/%3E%3Crect x='3' y='9' width='2.5' height='4' fill='%236cb2f5'/%3E%3Crect x='6.75' y='6' width='2.5' height='7' fill='%236cb2f5'/%3E%3Crect x='10.5' y='3' width='2.5' height='10' fill='%236cb2f5'/%3E%3C/svg%3E">
 <meta name="description" content="Persönliches Trading-Analyse-Dashboard, Score v4.1 als Arbeits-Hypothese, Papierliste, keine Kaufempfehlung.">
 <title>Trading-Analyse-Tool — Dashboard</title>
@@ -44,24 +45,24 @@ td.num,th.num{text-align:right}
 #summary{max-width:1280px;margin:var(--s4) auto 0;padding:0 var(--s6);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:var(--s4)}
 #summary>div{border-top:2px solid var(--line);padding-top:var(--s2)}
 #summary .kpi{font-size:24px}
-::selection{background:var(--accent);color:#08111f}
+::selection{background:var(--accent);color:var(--bg)}
 @media(max-width:640px){#datenstatus,#summary{padding-inline:16px}.kpi{font-size:26px}}
 main>*,.status>*,.kpis>*,#summary>div{min-width:0}
 p,li,.status>*,#news div,.empty,.sub,#datenstatus{overflow-wrap:break-word;hyphens:auto}
 dl.status{margin:0} dd{margin:0} .footer-inner{max-width:72ch;margin:0}
-@media print{body{background:#fff;color:#111}header,main,footer,#datenstatus,#summary{max-width:none}.card,.warnbox{background:#fff;border-color:#999}.muted,th,#quelle,footer,.sub,.pill,.empty{color:#333}.pill,.empty{border-color:#999}.score{color:#111}.bar{border:1px solid #999}.bar>i{background:#333}button,.skip{display:none}code{background:#eee}.warn-text{color:#7a5200}}
-@media(forced-colors:active){.bar{border:1px solid CanvasText}.bar>i{background:Highlight}button.active{forced-color-adjust:none;background:Highlight;color:HighlightText}.warnbox{border:2px solid CanvasText}}
+@media print{body{background:#fff;color:#111}header,main,footer,#datenstatus,#summary{max-width:none}.card,.warnbox{background:#fff;border-color:#999}.muted,th,#quelle,footer,.sub,.pill,.empty{color:#333}.pill,.empty{border-color:#999}.score{color:#111}.bar{border:1px solid #999}.bar[class]>i{background:#333}button,.skip,.controls{display:none}code{background:#eee}.warn-text{color:#7a5200}}
+@media(forced-colors:active){.bar{border:1px solid CanvasText}.bar[class]>i{background:Highlight}button.active{forced-color-adjust:none;background:Highlight;color:HighlightText}.warnbox{border:2px solid CanvasText}}
 
 .controls{display:flex;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s3)}
-.controls input,.controls select{min-height:44px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit}
+.controls input,.controls select,#detail select{min-height:44px;background:var(--surface);color:var(--text);border:1px solid var(--muted);border-radius:8px;padding:10px 12px;font:inherit}
 .tickerbtn{background:none;border:0;color:var(--accent);font-weight:700;padding:6px 2px;min-height:44px;cursor:pointer;text-align:left}
 .bar.s80>i{background:#3fb68b}.bar.s60>i{background:var(--accent)}.bar.slow>i{background:var(--muted)}
 .legend{font-size:13px;color:var(--muted);margin-top:var(--s2)}
 #detail{margin-top:var(--s4);border-top:1px solid var(--line);padding-top:var(--s3)}
 .vergleich{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
-@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f6f8fa;--card:#ffffff;--line:#d0d7de;--text:#1f2328;--muted:#4d5761;--accent:#0550ae;--warn:#8a5a00;--surface:#eef1f4;--warn-bg:rgba(217,164,65,.15)}button.active{color:#fff}}
-@media(max-width:640px){table,thead,tbody,tr,td{display:block}thead{position:absolute;left:-9999px}tr{display:grid;grid-template-columns:1fr auto;gap:2px var(--s3);padding:10px 0;border-bottom:1px solid var(--line)}td{border:0;padding:2px 0}td.num{text-align:right}.score{font-size:22px}}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f6f8fa;--card:#ffffff;--line:#d0d7de;--text:#1f2328;--muted:#4d5761;--accent:#0550ae;--warn:#8a5a00;--surface:#eef1f4;--warn-bg:rgba(217,164,65,.15)}button.active{color:#fff}.bar.s80>i{background:#177245}.skip{color:#fff}}
+@media(max-width:640px){#kandidaten table,#kandidaten tbody,#kandidaten tr,#kandidaten td,#kandidaten caption{display:block}#kandidaten thead{position:absolute;left:-9999px}#kandidaten tr{display:grid;grid-template-columns:1fr auto;gap:2px var(--s3);padding:10px 0;border-bottom:1px solid var(--line)}#kandidaten td{border:0;padding:2px 0;min-width:0}#kandidaten td.num{text-align:right}#kandidaten td:nth-child(1){grid-column:1/-1;grid-row:2;text-align:left;color:var(--muted);font-size:13px}#kandidaten td:nth-child(2){grid-column:1;grid-row:1}#kandidaten td:nth-child(3){grid-column:2;grid-row:1;min-width:96px}.score{font-size:22px}.tabscroll{overflow-x:auto}.tabscroll table{min-width:520px}}
 </style>
 </head>
 <body>
@@ -85,6 +86,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
       <label>Sortierung <select id="sortierung"><option value="rang">Rang</option><option value="score">Score absteigend</option><option value="name">Ticker A–Z</option></select></label>
       <button type="button" id="csv">CSV herunterladen</button>
     </div>
+    <p class="muted" id="treffer" aria-live="polite"></p>
     <div id="kandidaten" role="tabpanel" aria-labelledby="tab-kern" tabindex="0"></div>
   <div id="detail" hidden></div>
   </section>
@@ -128,6 +130,682 @@ const FALLBACK = {
   "schema_version": 1,
   "stand": "2026-12-27",
   "hinweis": "Papierliste, keine Kaufempfehlung. Score v4.1 ist eine unbewiesene Arbeits-Hypothese, Survivorship-Validierung laeuft.",
+  "kandidaten": {
+    "kern": [
+      {
+        "ticker": "LNC",
+        "name": "Lincoln National Corporation Common Stock",
+        "score": 87.3,
+        "score_exakt": 87.2832,
+        "rank": 1,
+        "segment": "kern",
+        "cik": "0000059558",
+        "exchange": "NYSE",
+        "mic": "XNYS",
+        "sector": "Life Insurance",
+        "division_sic": "H_finanzen_immobilien",
+        "currency": "USD",
+        "price": 39.6,
+        "price_date": "2026-12-24",
+        "market_cap": 7540753413.6,
+        "market_cap_reason": "ok",
+        "shares": 190423066.0,
+        "kennzahlen_detail": [
+          {
+            "key": "sales_yield",
+            "name": "Umsatzrendite",
+            "rohwert": 2.685408,
+            "perzentil": 93.64,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 33.33,
+            "beitrag_punkte": 31.21,
+            "beitrag_vs_50": 10.91,
+            "formel": "Umsatz / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "fcf_margin",
+            "name": "FCF-Marge",
+            "rohwert": null,
+            "perzentil": null,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": null,
+            "beitrag_punkte": null,
+            "beitrag_vs_50": null,
+            "formel": "(CFO - Capex) / Umsatz",
+            "reason": "capex_missing"
+          },
+          {
+            "key": "roe",
+            "name": "ROE",
+            "rohwert": 0.351549,
+            "perzentil": 95.36,
+            "gewicht_pct": 15,
+            "gewicht_renormiert_pct": 20.0,
+            "beitrag_punkte": 19.07,
+            "beitrag_vs_50": 6.8,
+            "formel": "Net Income / Eigenkapital",
+            "reason": null
+          },
+          {
+            "key": "earnings_yield",
+            "name": "Gewinnrendite",
+            "rohwert": 0.413636,
+            "perzentil": 95.51,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 13.33,
+            "beitrag_punkte": 12.74,
+            "beitrag_vs_50": 4.55,
+            "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
+            "reason": null
+          },
+          {
+            "key": "book_yield",
+            "name": "Buchwertrendite",
+            "rohwert": 1.249742,
+            "perzentil": 77.4,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 13.33,
+            "beitrag_punkte": 10.32,
+            "beitrag_vs_50": 2.74,
+            "formel": "Eigenkapital (common) / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "dist_52w",
+            "name": "Abstand 52W-Hoch",
+            "rohwert": -0.148021,
+            "perzentil": 71.37,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 13.33,
+            "beitrag_punkte": 9.52,
+            "beitrag_vs_50": 2.14,
+            "formel": "Kurs / 52-Wochen-Hoch - 1",
+            "reason": null
+          },
+          {
+            "key": "mom60",
+            "name": "Mom60",
+            "rohwert": -0.005525,
+            "perzentil": 66.41,
+            "gewicht_pct": 5,
+            "gewicht_renormiert_pct": 6.67,
+            "beitrag_punkte": 4.43,
+            "beitrag_vs_50": 0.82,
+            "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
+            "reason": null
+          }
+        ],
+        "kennzahlen_vorhanden": 6,
+        "gewicht_vorhanden_pct": 75,
+        "filing_date": "2026-11-05",
+        "available_date": "2026-11-05",
+        "filing_age_days": 52.0,
+        "revenue_period_end": "2026-09-30",
+        "data_quality": 91.7,
+        "liquidity_class": "A",
+        "cash_ratio": 0.023385,
+        "zone_cash_gt50": false,
+        "revenue": 20250000000.0,
+        "net_income": 3313000000.0,
+        "cfo": 688000000.0,
+        "capex": null,
+        "fcf": null,
+        "fcf_reason": "capex_missing",
+        "cash": 9791000000.0,
+        "debt": 6440000000.0,
+        "equity_common": 9424000000.0,
+        "assets": 418695000000.0,
+        "eps_diluted": 16.38,
+        "unterbewertet_flag": true,
+        "neu_flag": false,
+        "quellen": {
+          "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
+          "kurse": "Alpaca Tagesbars, adjustment=all",
+          "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
+        },
+        "stand": "2026-12-27"
+      },
+      {
+        "ticker": "HG",
+        "name": "Hamilton Insurance Group, Ltd. Class B Common Shares",
+        "score": 86.9,
+        "score_exakt": 86.8967,
+        "rank": 2,
+        "segment": "kern",
+        "cik": "0001593275",
+        "exchange": "NYSE",
+        "mic": "XNYS",
+        "sector": "Fire, Marine & Casualty Insurance",
+        "division_sic": "H_finanzen_immobilien",
+        "currency": "USD",
+        "price": 36.28,
+        "price_date": "2026-12-24",
+        "market_cap": 2402500782.4,
+        "market_cap_reason": "ok",
+        "shares": 66221080.0,
+        "kennzahlen_detail": [
+          {
+            "key": "sales_yield",
+            "name": "Umsatzrendite",
+            "rohwert": 1.313153,
+            "perzentil": 86.75,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 33.33,
+            "beitrag_punkte": 28.92,
+            "beitrag_vs_50": 9.19,
+            "formel": "Umsatz / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "fcf_margin",
+            "name": "FCF-Marge",
+            "rohwert": null,
+            "perzentil": null,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": null,
+            "beitrag_punkte": null,
+            "beitrag_vs_50": null,
+            "formel": "(CFO - Capex) / Umsatz",
+            "reason": "capex_missing"
+          },
+          {
+            "key": "roe",
+            "name": "ROE",
+            "rohwert": 0.311516,
+            "perzentil": 94.0,
+            "gewicht_pct": 15,
+            "gewicht_renormiert_pct": 20.0,
+            "beitrag_punkte": 18.8,
+            "beitrag_vs_50": 6.6,
+            "formel": "Net Income / Eigenkapital",
+            "reason": null
+          },
+          {
+            "key": "earnings_yield",
+            "name": "Gewinnrendite",
+            "rohwert": 0.143605,
+            "perzentil": 87.83,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 13.33,
+            "beitrag_punkte": 11.71,
+            "beitrag_vs_50": 3.78,
+            "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
+            "reason": null
+          },
+          {
+            "key": "book_yield",
+            "name": "Buchwertrendite",
+            "rohwert": 1.222008,
+            "perzentil": 75.99,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 13.33,
+            "beitrag_punkte": 10.13,
+            "beitrag_vs_50": 2.6,
+            "formel": "Eigenkapital (common) / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "dist_52w",
+            "name": "Abstand 52W-Hoch",
+            "rohwert": -0.07449,
+            "perzentil": 86.67,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 13.33,
+            "beitrag_punkte": 11.56,
+            "beitrag_vs_50": 3.67,
+            "formel": "Kurs / 52-Wochen-Hoch - 1",
+            "reason": null
+          },
+          {
+            "key": "mom60",
+            "name": "Mom60",
+            "rohwert": 0.098063,
+            "perzentil": 86.76,
+            "gewicht_pct": 5,
+            "gewicht_renormiert_pct": 6.67,
+            "beitrag_punkte": 5.78,
+            "beitrag_vs_50": 1.84,
+            "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
+            "reason": null
+          }
+        ],
+        "kennzahlen_vorhanden": 6,
+        "gewicht_vorhanden_pct": 75,
+        "filing_date": "2026-11-04",
+        "available_date": "2026-11-04",
+        "filing_age_days": 53.0,
+        "revenue_period_end": "2026-09-30",
+        "data_quality": 86.7,
+        "liquidity_class": "A",
+        "cash_ratio": 0.109385,
+        "zone_cash_gt50": false,
+        "revenue": 3154850000.0,
+        "net_income": 914571000.0,
+        "cfo": 786796000.0,
+        "capex": null,
+        "fcf": null,
+        "fcf_reason": "capex_missing",
+        "cash": 1184318000.0,
+        "debt": 149821000.0,
+        "equity_common": 2935874000.0,
+        "assets": 10827021000.0,
+        "eps_diluted": 5.21,
+        "unterbewertet_flag": true,
+        "neu_flag": false,
+        "quellen": {
+          "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
+          "kurse": "Alpaca Tagesbars, adjustment=all",
+          "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
+        },
+        "stand": "2026-12-27"
+      },
+      {
+        "ticker": "LEVI",
+        "name": "Levi Strauss & Co Class A Common Stock",
+        "score": 84.1,
+        "score_exakt": 84.1035,
+        "rank": 3,
+        "segment": "kern",
+        "cik": "0000094845",
+        "exchange": "NYSE",
+        "mic": "XNYS",
+        "sector": "Apparel & Other Finishd Prods of  Fabrics & Similar Matl",
+        "division_sic": "D_industrie",
+        "currency": "USD",
+        "price": 21.77,
+        "price_date": "2026-12-24",
+        "market_cap": 818613892.11,
+        "market_cap_reason": "ok",
+        "shares": 37602843.0,
+        "kennzahlen_detail": [
+          {
+            "key": "sales_yield",
+            "name": "Umsatzrendite",
+            "rohwert": 8.160135,
+            "perzentil": 97.04,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 25.0,
+            "beitrag_punkte": 24.26,
+            "beitrag_vs_50": 11.76,
+            "formel": "Umsatz / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "fcf_margin",
+            "name": "FCF-Marge",
+            "rohwert": 0.096257,
+            "perzentil": 71.68,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 25.0,
+            "beitrag_punkte": 17.92,
+            "beitrag_vs_50": 5.42,
+            "formel": "(CFO - Capex) / Umsatz",
+            "reason": null
+          },
+          {
+            "key": "roe",
+            "name": "ROE",
+            "rohwert": 0.244182,
+            "perzentil": 89.76,
+            "gewicht_pct": 15,
+            "gewicht_renormiert_pct": 15.0,
+            "beitrag_punkte": 13.46,
+            "beitrag_vs_50": 5.96,
+            "formel": "Net Income / Eigenkapital",
+            "reason": null
+          },
+          {
+            "key": "earnings_yield",
+            "name": "Gewinnrendite",
+            "rohwert": 0.068902,
+            "perzentil": 70.08,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 7.01,
+            "beitrag_vs_50": 2.01,
+            "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
+            "reason": null
+          },
+          {
+            "key": "book_yield",
+            "name": "Buchwertrendite",
+            "rohwert": 2.950109,
+            "perzentil": 93.68,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 9.37,
+            "beitrag_vs_50": 4.37,
+            "formel": "Eigenkapital (common) / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "dist_52w",
+            "name": "Abstand 52W-Hoch",
+            "rohwert": -0.140545,
+            "perzentil": 80.7,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 8.07,
+            "beitrag_vs_50": 3.07,
+            "formel": "Kurs / 52-Wochen-Hoch - 1",
+            "reason": null
+          },
+          {
+            "key": "mom60",
+            "name": "Mom60",
+            "rohwert": 0.113555,
+            "perzentil": 80.24,
+            "gewicht_pct": 5,
+            "gewicht_renormiert_pct": 5.0,
+            "beitrag_punkte": 4.01,
+            "beitrag_vs_50": 1.51,
+            "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
+            "reason": null
+          }
+        ],
+        "kennzahlen_vorhanden": 7,
+        "gewicht_vorhanden_pct": 100,
+        "filing_date": "2026-10-07",
+        "available_date": "2026-10-07",
+        "filing_age_days": 81.0,
+        "revenue_period_end": "2026-08-30",
+        "data_quality": 100.0,
+        "liquidity_class": "A",
+        "cash_ratio": 0.092566,
+        "zone_cash_gt50": false,
+        "revenue": 6680000000.0,
+        "net_income": 589700000.0,
+        "cfo": 852000000.0,
+        "capex": 209000000.0,
+        "fcf": 643000000.0,
+        "fcf_reason": null,
+        "cash": 641400000.0,
+        "debt": 1043600000.0,
+        "equity_common": 2415000000.0,
+        "assets": 6929100000.0,
+        "eps_diluted": 1.4999999999999998,
+        "unterbewertet_flag": true,
+        "neu_flag": false,
+        "quellen": {
+          "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
+          "kurse": "Alpaca Tagesbars, adjustment=all",
+          "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
+        },
+        "stand": "2026-12-27"
+      },
+      {
+        "ticker": "SNDK",
+        "name": "Sandisk Corporation - Common Stock When-Issued",
+        "score": 82.3,
+        "score_exakt": 82.3223,
+        "rank": 4,
+        "segment": "kern",
+        "cik": "0002023554",
+        "exchange": "NASDAQ",
+        "mic": "XNAS",
+        "sector": "Computer Storage Devices",
+        "division_sic": "D_industrie",
+        "currency": "USD",
+        "price": 87.46,
+        "price_date": "2026-12-24",
+        "market_cap": 12444627862.9,
+        "market_cap_reason": "ok",
+        "shares": 142289365.0,
+        "kennzahlen_detail": [
+          {
+            "key": "sales_yield",
+            "name": "Umsatzrendite",
+            "rohwert": 2.327992,
+            "perzentil": 86.49,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 25.0,
+            "beitrag_punkte": 21.62,
+            "beitrag_vs_50": 9.12,
+            "formel": "Umsatz / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "fcf_margin",
+            "name": "FCF-Marge",
+            "rohwert": 0.599392,
+            "perzentil": 99.49,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 25.0,
+            "beitrag_punkte": 24.87,
+            "beitrag_vs_50": 12.37,
+            "formel": "(CFO - Capex) / Umsatz",
+            "reason": null
+          },
+          {
+            "key": "roe",
+            "name": "ROE",
+            "rohwert": 1.071027,
+            "perzentil": 98.93,
+            "gewicht_pct": 15,
+            "gewicht_renormiert_pct": 15.0,
+            "beitrag_punkte": 14.84,
+            "beitrag_vs_50": 7.34,
+            "formel": "Net Income / Eigenkapital",
+            "reason": null
+          },
+          {
+            "key": "earnings_yield",
+            "name": "Gewinnrendite",
+            "rohwert": 1.436199,
+            "perzentil": 93.1,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 9.31,
+            "beitrag_vs_50": 4.31,
+            "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
+            "reason": null
+          },
+          {
+            "key": "book_yield",
+            "name": "Buchwertrendite",
+            "rohwert": 1.457175,
+            "perzentil": 84.35,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 8.43,
+            "beitrag_vs_50": 3.43,
+            "formel": "Eigenkapital (common) / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "dist_52w",
+            "name": "Abstand 52W-Hoch",
+            "rohwert": -0.700356,
+            "perzentil": 26.56,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 2.66,
+            "beitrag_vs_50": -2.34,
+            "formel": "Kurs / 52-Wochen-Hoch - 1",
+            "reason": null
+          },
+          {
+            "key": "mom60",
+            "name": "Mom60",
+            "rohwert": -0.597867,
+            "perzentil": 11.75,
+            "gewicht_pct": 5,
+            "gewicht_renormiert_pct": 5.0,
+            "beitrag_punkte": 0.59,
+            "beitrag_vs_50": -1.91,
+            "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
+            "reason": null
+          }
+        ],
+        "kennzahlen_vorhanden": 7,
+        "gewicht_vorhanden_pct": 100,
+        "filing_date": "2026-10-30",
+        "available_date": "2026-10-30",
+        "filing_age_days": 58.0,
+        "revenue_period_end": "2026-10-02",
+        "data_quality": 91.7,
+        "liquidity_class": "A",
+        "cash_ratio": 0.199124,
+        "zone_cash_gt50": false,
+        "revenue": 28971000000.0,
+        "net_income": 19422000000.0,
+        "cfo": 17546000000.0,
+        "capex": 181000000.0,
+        "fcf": 17365000000.0,
+        "fcf_reason": null,
+        "cash": 5136000000.0,
+        "debt": 0.0,
+        "equity_common": 18134000000.0,
+        "assets": 25793000000.0,
+        "eps_diluted": 125.61,
+        "unterbewertet_flag": true,
+        "neu_flag": true,
+        "quellen": {
+          "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
+          "kurse": "Alpaca Tagesbars, adjustment=all",
+          "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
+        },
+        "stand": "2026-12-27"
+      },
+      {
+        "ticker": "AII",
+        "name": "American Integrity Insurance Group, Inc. Common Stock",
+        "score": 81.3,
+        "score_exakt": 81.2659,
+        "rank": 5,
+        "segment": "kern",
+        "cik": "0002007587",
+        "exchange": "NYSE",
+        "mic": "XNYS",
+        "sector": "Fire, Marine & Casualty Insurance",
+        "division_sic": "H_finanzen_immobilien",
+        "currency": "USD",
+        "price": 29.45,
+        "price_date": "2026-12-24",
+        "market_cap": 577077668.15,
+        "market_cap_reason": "ok",
+        "shares": 19595167.0,
+        "kennzahlen_detail": [
+          {
+            "key": "sales_yield",
+            "name": "Umsatzrendite",
+            "rohwert": 0.671774,
+            "perzentil": 73.1,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 25.0,
+            "beitrag_punkte": 18.27,
+            "beitrag_vs_50": 5.77,
+            "formel": "Umsatz / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "fcf_margin",
+            "name": "FCF-Marge",
+            "rohwert": 0.755558,
+            "perzentil": 90.47,
+            "gewicht_pct": 25,
+            "gewicht_renormiert_pct": 25.0,
+            "beitrag_punkte": 22.62,
+            "beitrag_vs_50": 10.12,
+            "formel": "(CFO - Capex) / Umsatz",
+            "reason": null
+          },
+          {
+            "key": "roe",
+            "name": "ROE",
+            "rohwert": 0.264031,
+            "perzentil": 91.84,
+            "gewicht_pct": 15,
+            "gewicht_renormiert_pct": 15.0,
+            "beitrag_punkte": 13.78,
+            "beitrag_vs_50": 6.28,
+            "formel": "Net Income / Eigenkapital",
+            "reason": null
+          },
+          {
+            "key": "earnings_yield",
+            "name": "Gewinnrendite",
+            "rohwert": 0.176231,
+            "perzentil": 91.67,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 9.17,
+            "beitrag_vs_50": 4.17,
+            "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
+            "reason": null
+          },
+          {
+            "key": "book_yield",
+            "name": "Buchwertrendite",
+            "rohwert": 0.677826,
+            "perzentil": 35.41,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 3.54,
+            "beitrag_vs_50": -1.46,
+            "formel": "Eigenkapital (common) / Marktkapitalisierung",
+            "reason": null
+          },
+          {
+            "key": "dist_52w",
+            "name": "Abstand 52W-Hoch",
+            "rohwert": -0.036637,
+            "perzentil": 92.25,
+            "gewicht_pct": 10,
+            "gewicht_renormiert_pct": 10.0,
+            "beitrag_punkte": 9.22,
+            "beitrag_vs_50": 4.22,
+            "formel": "Kurs / 52-Wochen-Hoch - 1",
+            "reason": null
+          },
+          {
+            "key": "mom60",
+            "name": "Mom60",
+            "rohwert": 0.178471,
+            "perzentil": 93.28,
+            "gewicht_pct": 5,
+            "gewicht_renormiert_pct": 5.0,
+            "beitrag_punkte": 4.66,
+            "beitrag_vs_50": 2.16,
+            "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
+            "reason": null
+          }
+        ],
+        "kennzahlen_vorhanden": 7,
+        "gewicht_vorhanden_pct": 100,
+        "filing_date": "2026-11-12",
+        "available_date": "2026-11-12",
+        "filing_age_days": 45.0,
+        "revenue_period_end": "2026-09-30",
+        "data_quality": 91.7,
+        "liquidity_class": "B",
+        "cash_ratio": 0.152341,
+        "zone_cash_gt50": false,
+        "revenue": 387666000.0,
+        "net_income": 103278000.0,
+        "cfo": 297881000.0,
+        "capex": 4977000.0,
+        "fcf": 292904000.0,
+        "fcf_reason": null,
+        "cash": 247354000.0,
+        "debt": 412000.0,
+        "equity_common": 391158000.0,
+        "assets": 1623682000.0,
+        "eps_diluted": 5.190000000000001,
+        "unterbewertet_flag": true,
+        "neu_flag": true,
+        "quellen": {
+          "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
+          "kurse": "Alpaca Tagesbars, adjustment=all",
+          "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
+        },
+        "stand": "2026-12-27"
+      }
+    ],
+    "unterbewertet": [],
+    "neu": []
+  },
   "score": {
     "version": "v4.1",
     "status": "candidate_pending_validation",
@@ -150,7 +828,7 @@ const FALLBACK = {
       {
         "name": "Gewinnrendite",
         "gewicht": 10,
-        "formel": "EPS diluted / Kurs"
+        "formel": "Net Income / Marktkapitalisierung"
       },
       {
         "name": "Buchwertrendite",
@@ -221,964 +899,13 @@ const FALLBACK = {
       "aufgabe": "Dashboard-Entwurf"
     }
   ],
-  "kandidaten": {
-    "kern": [
-      {
-        "ticker": "LNC",
-        "name": "Lincoln National Corporation Common Stock",
-        "score": 87.3,
-        "sektor": "Life Insurance",
-        "boerse": "NYSE",
-        "preis": {
-          "wert": 39.6,
-          "waehrung": "USD",
-          "datum": "2026-12-24"
-        },
-        "kennzahlen": [
-          {
-            "name": "Umsatzrendite",
-            "rohwert": 2.685408,
-            "perzentil": 93.64,
-            "gewicht": 25,
-            "beitrag": 31.21
-          },
-          {
-            "name": "FCF-Marge",
-            "gewicht": 25
-          },
-          {
-            "name": "ROE",
-            "rohwert": 0.351549,
-            "perzentil": 95.36,
-            "gewicht": 15,
-            "beitrag": 19.07
-          },
-          {
-            "name": "Gewinnrendite",
-            "rohwert": 0.413636,
-            "perzentil": 95.51,
-            "gewicht": 10,
-            "beitrag": 12.74
-          },
-          {
-            "name": "Buchwertrendite",
-            "rohwert": 1.249742,
-            "perzentil": 77.4,
-            "gewicht": 10,
-            "beitrag": 10.32
-          },
-          {
-            "name": "Abstand 52W-Hoch",
-            "rohwert": -0.148021,
-            "perzentil": 71.37,
-            "gewicht": 10,
-            "beitrag": 9.52
-          },
-          {
-            "name": "Mom60",
-            "rohwert": -0.005525,
-            "perzentil": 66.41,
-            "gewicht": 5,
-            "beitrag": 4.43
-          }
-        ],
-        "filing_datum": "2026-11-05",
-        "datenqualitaet": 91.7,
-        "liquiditaet": "A",
-        "quelle": "EDGAR companyfacts / Alpaca Tagesbars / Universum v2.5",
-        "detail": {
-          "score_exakt": 87.2832,
-          "rank": 1,
-          "segment": "kern",
-          "cik": "0000059558",
-          "mic": "XNYS",
-          "division_sic": "H_finanzen_immobilien",
-          "market_cap": 7540753413.6,
-          "market_cap_reason": "ok",
-          "shares": 190423066.0,
-          "kennzahlen_vorhanden": 6,
-          "gewicht_vorhanden_pct": 75,
-          "available_date": "2026-11-05",
-          "filing_age_days": 52.0,
-          "revenue_period_end": "2026-09-30",
-          "cash_ratio": 0.023385,
-          "zone_cash_gt50": false,
-          "revenue": 20250000000.0,
-          "net_income": 3313000000.0,
-          "cfo": 688000000.0,
-          "capex": null,
-          "fcf": null,
-          "fcf_reason": "capex_missing",
-          "cash": 9791000000.0,
-          "debt": 6440000000.0,
-          "equity_common": 9424000000.0,
-          "assets": 418695000000.0,
-          "eps_diluted": 16.38,
-          "unterbewertet_flag": true,
-          "neu_flag": false,
-          "stand": "2026-12-27",
-          "kennzahlen_detail": [
-            {
-              "key": "sales_yield",
-              "name": "Umsatzrendite",
-              "rohwert": 2.685408,
-              "perzentil": 93.64,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 33.33,
-              "beitrag_punkte": 31.21,
-              "beitrag_vs_50": 10.91,
-              "formel": "Umsatz / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "fcf_margin",
-              "name": "FCF-Marge",
-              "rohwert": null,
-              "perzentil": null,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": null,
-              "beitrag_punkte": null,
-              "beitrag_vs_50": null,
-              "formel": "(CFO - Capex) / Umsatz",
-              "reason": "capex_missing"
-            },
-            {
-              "key": "roe",
-              "name": "ROE",
-              "rohwert": 0.351549,
-              "perzentil": 95.36,
-              "gewicht_pct": 15,
-              "gewicht_renormiert_pct": 20.0,
-              "beitrag_punkte": 19.07,
-              "beitrag_vs_50": 6.8,
-              "formel": "Net Income / Eigenkapital",
-              "reason": null
-            },
-            {
-              "key": "earnings_yield",
-              "name": "Gewinnrendite",
-              "rohwert": 0.413636,
-              "perzentil": 95.51,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 13.33,
-              "beitrag_punkte": 12.74,
-              "beitrag_vs_50": 4.55,
-              "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
-              "reason": null
-            },
-            {
-              "key": "book_yield",
-              "name": "Buchwertrendite",
-              "rohwert": 1.249742,
-              "perzentil": 77.4,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 13.33,
-              "beitrag_punkte": 10.32,
-              "beitrag_vs_50": 2.74,
-              "formel": "Eigenkapital (common) / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "dist_52w",
-              "name": "Abstand 52W-Hoch",
-              "rohwert": -0.148021,
-              "perzentil": 71.37,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 13.33,
-              "beitrag_punkte": 9.52,
-              "beitrag_vs_50": 2.14,
-              "formel": "Kurs / 52-Wochen-Hoch - 1",
-              "reason": null
-            },
-            {
-              "key": "mom60",
-              "name": "Mom60",
-              "rohwert": -0.005525,
-              "perzentil": 66.41,
-              "gewicht_pct": 5,
-              "gewicht_renormiert_pct": 6.67,
-              "beitrag_punkte": 4.43,
-              "beitrag_vs_50": 0.82,
-              "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
-              "reason": null
-            }
-          ],
-          "quellen": {
-            "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
-            "kurse": "Alpaca Tagesbars, adjustment=all",
-            "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
-          }
-        }
-      },
-      {
-        "ticker": "HG",
-        "name": "Hamilton Insurance Group, Ltd. Class B Common Shares",
-        "score": 86.9,
-        "sektor": "Fire, Marine & Casualty Insurance",
-        "boerse": "NYSE",
-        "preis": {
-          "wert": 36.28,
-          "waehrung": "USD",
-          "datum": "2026-12-24"
-        },
-        "kennzahlen": [
-          {
-            "name": "Umsatzrendite",
-            "rohwert": 1.313153,
-            "perzentil": 86.75,
-            "gewicht": 25,
-            "beitrag": 28.92
-          },
-          {
-            "name": "FCF-Marge",
-            "gewicht": 25
-          },
-          {
-            "name": "ROE",
-            "rohwert": 0.311516,
-            "perzentil": 94.0,
-            "gewicht": 15,
-            "beitrag": 18.8
-          },
-          {
-            "name": "Gewinnrendite",
-            "rohwert": 0.143605,
-            "perzentil": 87.83,
-            "gewicht": 10,
-            "beitrag": 11.71
-          },
-          {
-            "name": "Buchwertrendite",
-            "rohwert": 1.222008,
-            "perzentil": 75.99,
-            "gewicht": 10,
-            "beitrag": 10.13
-          },
-          {
-            "name": "Abstand 52W-Hoch",
-            "rohwert": -0.07449,
-            "perzentil": 86.67,
-            "gewicht": 10,
-            "beitrag": 11.56
-          },
-          {
-            "name": "Mom60",
-            "rohwert": 0.098063,
-            "perzentil": 86.76,
-            "gewicht": 5,
-            "beitrag": 5.78
-          }
-        ],
-        "filing_datum": "2026-11-04",
-        "datenqualitaet": 86.7,
-        "liquiditaet": "A",
-        "quelle": "EDGAR companyfacts / Alpaca Tagesbars / Universum v2.5",
-        "detail": {
-          "score_exakt": 86.8967,
-          "rank": 2,
-          "segment": "kern",
-          "cik": "0001593275",
-          "mic": "XNYS",
-          "division_sic": "H_finanzen_immobilien",
-          "market_cap": 2402500782.4,
-          "market_cap_reason": "ok",
-          "shares": 66221080.0,
-          "kennzahlen_vorhanden": 6,
-          "gewicht_vorhanden_pct": 75,
-          "available_date": "2026-11-04",
-          "filing_age_days": 53.0,
-          "revenue_period_end": "2026-09-30",
-          "cash_ratio": 0.109385,
-          "zone_cash_gt50": false,
-          "revenue": 3154850000.0,
-          "net_income": 914571000.0,
-          "cfo": 786796000.0,
-          "capex": null,
-          "fcf": null,
-          "fcf_reason": "capex_missing",
-          "cash": 1184318000.0,
-          "debt": 149821000.0,
-          "equity_common": 2935874000.0,
-          "assets": 10827021000.0,
-          "eps_diluted": 5.21,
-          "unterbewertet_flag": true,
-          "neu_flag": false,
-          "stand": "2026-12-27",
-          "kennzahlen_detail": [
-            {
-              "key": "sales_yield",
-              "name": "Umsatzrendite",
-              "rohwert": 1.313153,
-              "perzentil": 86.75,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 33.33,
-              "beitrag_punkte": 28.92,
-              "beitrag_vs_50": 9.19,
-              "formel": "Umsatz / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "fcf_margin",
-              "name": "FCF-Marge",
-              "rohwert": null,
-              "perzentil": null,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": null,
-              "beitrag_punkte": null,
-              "beitrag_vs_50": null,
-              "formel": "(CFO - Capex) / Umsatz",
-              "reason": "capex_missing"
-            },
-            {
-              "key": "roe",
-              "name": "ROE",
-              "rohwert": 0.311516,
-              "perzentil": 94.0,
-              "gewicht_pct": 15,
-              "gewicht_renormiert_pct": 20.0,
-              "beitrag_punkte": 18.8,
-              "beitrag_vs_50": 6.6,
-              "formel": "Net Income / Eigenkapital",
-              "reason": null
-            },
-            {
-              "key": "earnings_yield",
-              "name": "Gewinnrendite",
-              "rohwert": 0.143605,
-              "perzentil": 87.83,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 13.33,
-              "beitrag_punkte": 11.71,
-              "beitrag_vs_50": 3.78,
-              "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
-              "reason": null
-            },
-            {
-              "key": "book_yield",
-              "name": "Buchwertrendite",
-              "rohwert": 1.222008,
-              "perzentil": 75.99,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 13.33,
-              "beitrag_punkte": 10.13,
-              "beitrag_vs_50": 2.6,
-              "formel": "Eigenkapital (common) / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "dist_52w",
-              "name": "Abstand 52W-Hoch",
-              "rohwert": -0.07449,
-              "perzentil": 86.67,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 13.33,
-              "beitrag_punkte": 11.56,
-              "beitrag_vs_50": 3.67,
-              "formel": "Kurs / 52-Wochen-Hoch - 1",
-              "reason": null
-            },
-            {
-              "key": "mom60",
-              "name": "Mom60",
-              "rohwert": 0.098063,
-              "perzentil": 86.76,
-              "gewicht_pct": 5,
-              "gewicht_renormiert_pct": 6.67,
-              "beitrag_punkte": 5.78,
-              "beitrag_vs_50": 1.84,
-              "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
-              "reason": null
-            }
-          ],
-          "quellen": {
-            "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
-            "kurse": "Alpaca Tagesbars, adjustment=all",
-            "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
-          }
-        }
-      },
-      {
-        "ticker": "LEVI",
-        "name": "Levi Strauss & Co Class A Common Stock",
-        "score": 84.1,
-        "sektor": "Apparel & Other Finishd Prods of  Fabrics & Similar Matl",
-        "boerse": "NYSE",
-        "preis": {
-          "wert": 21.77,
-          "waehrung": "USD",
-          "datum": "2026-12-24"
-        },
-        "kennzahlen": [
-          {
-            "name": "Umsatzrendite",
-            "rohwert": 8.160135,
-            "perzentil": 97.04,
-            "gewicht": 25,
-            "beitrag": 24.26
-          },
-          {
-            "name": "FCF-Marge",
-            "rohwert": 0.096257,
-            "perzentil": 71.68,
-            "gewicht": 25,
-            "beitrag": 17.92
-          },
-          {
-            "name": "ROE",
-            "rohwert": 0.244182,
-            "perzentil": 89.76,
-            "gewicht": 15,
-            "beitrag": 13.46
-          },
-          {
-            "name": "Gewinnrendite",
-            "rohwert": 0.068902,
-            "perzentil": 70.08,
-            "gewicht": 10,
-            "beitrag": 7.01
-          },
-          {
-            "name": "Buchwertrendite",
-            "rohwert": 2.950109,
-            "perzentil": 93.68,
-            "gewicht": 10,
-            "beitrag": 9.37
-          },
-          {
-            "name": "Abstand 52W-Hoch",
-            "rohwert": -0.140545,
-            "perzentil": 80.7,
-            "gewicht": 10,
-            "beitrag": 8.07
-          },
-          {
-            "name": "Mom60",
-            "rohwert": 0.113555,
-            "perzentil": 80.24,
-            "gewicht": 5,
-            "beitrag": 4.01
-          }
-        ],
-        "filing_datum": "2026-10-07",
-        "datenqualitaet": 100.0,
-        "liquiditaet": "A",
-        "quelle": "EDGAR companyfacts / Alpaca Tagesbars / Universum v2.5",
-        "detail": {
-          "score_exakt": 84.1035,
-          "rank": 3,
-          "segment": "kern",
-          "cik": "0000094845",
-          "mic": "XNYS",
-          "division_sic": "D_industrie",
-          "market_cap": 818613892.11,
-          "market_cap_reason": "ok",
-          "shares": 37602843.0,
-          "kennzahlen_vorhanden": 7,
-          "gewicht_vorhanden_pct": 100,
-          "available_date": "2026-10-07",
-          "filing_age_days": 81.0,
-          "revenue_period_end": "2026-08-30",
-          "cash_ratio": 0.092566,
-          "zone_cash_gt50": false,
-          "revenue": 6680000000.0,
-          "net_income": 589700000.0,
-          "cfo": 852000000.0,
-          "capex": 209000000.0,
-          "fcf": 643000000.0,
-          "fcf_reason": null,
-          "cash": 641400000.0,
-          "debt": 1043600000.0,
-          "equity_common": 2415000000.0,
-          "assets": 6929100000.0,
-          "eps_diluted": 1.4999999999999998,
-          "unterbewertet_flag": true,
-          "neu_flag": false,
-          "stand": "2026-12-27",
-          "kennzahlen_detail": [
-            {
-              "key": "sales_yield",
-              "name": "Umsatzrendite",
-              "rohwert": 8.160135,
-              "perzentil": 97.04,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 25.0,
-              "beitrag_punkte": 24.26,
-              "beitrag_vs_50": 11.76,
-              "formel": "Umsatz / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "fcf_margin",
-              "name": "FCF-Marge",
-              "rohwert": 0.096257,
-              "perzentil": 71.68,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 25.0,
-              "beitrag_punkte": 17.92,
-              "beitrag_vs_50": 5.42,
-              "formel": "(CFO - Capex) / Umsatz",
-              "reason": null
-            },
-            {
-              "key": "roe",
-              "name": "ROE",
-              "rohwert": 0.244182,
-              "perzentil": 89.76,
-              "gewicht_pct": 15,
-              "gewicht_renormiert_pct": 15.0,
-              "beitrag_punkte": 13.46,
-              "beitrag_vs_50": 5.96,
-              "formel": "Net Income / Eigenkapital",
-              "reason": null
-            },
-            {
-              "key": "earnings_yield",
-              "name": "Gewinnrendite",
-              "rohwert": 0.068902,
-              "perzentil": 70.08,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 7.01,
-              "beitrag_vs_50": 2.01,
-              "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
-              "reason": null
-            },
-            {
-              "key": "book_yield",
-              "name": "Buchwertrendite",
-              "rohwert": 2.950109,
-              "perzentil": 93.68,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 9.37,
-              "beitrag_vs_50": 4.37,
-              "formel": "Eigenkapital (common) / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "dist_52w",
-              "name": "Abstand 52W-Hoch",
-              "rohwert": -0.140545,
-              "perzentil": 80.7,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 8.07,
-              "beitrag_vs_50": 3.07,
-              "formel": "Kurs / 52-Wochen-Hoch - 1",
-              "reason": null
-            },
-            {
-              "key": "mom60",
-              "name": "Mom60",
-              "rohwert": 0.113555,
-              "perzentil": 80.24,
-              "gewicht_pct": 5,
-              "gewicht_renormiert_pct": 5.0,
-              "beitrag_punkte": 4.01,
-              "beitrag_vs_50": 1.51,
-              "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
-              "reason": null
-            }
-          ],
-          "quellen": {
-            "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
-            "kurse": "Alpaca Tagesbars, adjustment=all",
-            "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
-          }
-        }
-      },
-      {
-        "ticker": "SNDK",
-        "name": "Sandisk Corporation - Common Stock When-Issued",
-        "score": 82.3,
-        "sektor": "Computer Storage Devices",
-        "boerse": "NASDAQ",
-        "preis": {
-          "wert": 87.46,
-          "waehrung": "USD",
-          "datum": "2026-12-24"
-        },
-        "kennzahlen": [
-          {
-            "name": "Umsatzrendite",
-            "rohwert": 2.327992,
-            "perzentil": 86.49,
-            "gewicht": 25,
-            "beitrag": 21.62
-          },
-          {
-            "name": "FCF-Marge",
-            "rohwert": 0.599392,
-            "perzentil": 99.49,
-            "gewicht": 25,
-            "beitrag": 24.87
-          },
-          {
-            "name": "ROE",
-            "rohwert": 1.071027,
-            "perzentil": 98.93,
-            "gewicht": 15,
-            "beitrag": 14.84
-          },
-          {
-            "name": "Gewinnrendite",
-            "rohwert": 1.436199,
-            "perzentil": 93.1,
-            "gewicht": 10,
-            "beitrag": 9.31
-          },
-          {
-            "name": "Buchwertrendite",
-            "rohwert": 1.457175,
-            "perzentil": 84.35,
-            "gewicht": 10,
-            "beitrag": 8.43
-          },
-          {
-            "name": "Abstand 52W-Hoch",
-            "rohwert": -0.700356,
-            "perzentil": 26.56,
-            "gewicht": 10,
-            "beitrag": 2.66
-          },
-          {
-            "name": "Mom60",
-            "rohwert": -0.597867,
-            "perzentil": 11.75,
-            "gewicht": 5,
-            "beitrag": 0.59
-          }
-        ],
-        "filing_datum": "2026-10-30",
-        "datenqualitaet": 91.7,
-        "liquiditaet": "A",
-        "quelle": "EDGAR companyfacts / Alpaca Tagesbars / Universum v2.5",
-        "detail": {
-          "score_exakt": 82.3223,
-          "rank": 4,
-          "segment": "kern",
-          "cik": "0002023554",
-          "mic": "XNAS",
-          "division_sic": "D_industrie",
-          "market_cap": 12444627862.9,
-          "market_cap_reason": "ok",
-          "shares": 142289365.0,
-          "kennzahlen_vorhanden": 7,
-          "gewicht_vorhanden_pct": 100,
-          "available_date": "2026-10-30",
-          "filing_age_days": 58.0,
-          "revenue_period_end": "2026-10-02",
-          "cash_ratio": 0.199124,
-          "zone_cash_gt50": false,
-          "revenue": 28971000000.0,
-          "net_income": 19422000000.0,
-          "cfo": 17546000000.0,
-          "capex": 181000000.0,
-          "fcf": 17365000000.0,
-          "fcf_reason": null,
-          "cash": 5136000000.0,
-          "debt": 0.0,
-          "equity_common": 18134000000.0,
-          "assets": 25793000000.0,
-          "eps_diluted": 125.61,
-          "unterbewertet_flag": true,
-          "neu_flag": true,
-          "stand": "2026-12-27",
-          "kennzahlen_detail": [
-            {
-              "key": "sales_yield",
-              "name": "Umsatzrendite",
-              "rohwert": 2.327992,
-              "perzentil": 86.49,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 25.0,
-              "beitrag_punkte": 21.62,
-              "beitrag_vs_50": 9.12,
-              "formel": "Umsatz / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "fcf_margin",
-              "name": "FCF-Marge",
-              "rohwert": 0.599392,
-              "perzentil": 99.49,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 25.0,
-              "beitrag_punkte": 24.87,
-              "beitrag_vs_50": 12.37,
-              "formel": "(CFO - Capex) / Umsatz",
-              "reason": null
-            },
-            {
-              "key": "roe",
-              "name": "ROE",
-              "rohwert": 1.071027,
-              "perzentil": 98.93,
-              "gewicht_pct": 15,
-              "gewicht_renormiert_pct": 15.0,
-              "beitrag_punkte": 14.84,
-              "beitrag_vs_50": 7.34,
-              "formel": "Net Income / Eigenkapital",
-              "reason": null
-            },
-            {
-              "key": "earnings_yield",
-              "name": "Gewinnrendite",
-              "rohwert": 1.436199,
-              "perzentil": 93.1,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 9.31,
-              "beitrag_vs_50": 4.31,
-              "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
-              "reason": null
-            },
-            {
-              "key": "book_yield",
-              "name": "Buchwertrendite",
-              "rohwert": 1.457175,
-              "perzentil": 84.35,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 8.43,
-              "beitrag_vs_50": 3.43,
-              "formel": "Eigenkapital (common) / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "dist_52w",
-              "name": "Abstand 52W-Hoch",
-              "rohwert": -0.700356,
-              "perzentil": 26.56,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 2.66,
-              "beitrag_vs_50": -2.34,
-              "formel": "Kurs / 52-Wochen-Hoch - 1",
-              "reason": null
-            },
-            {
-              "key": "mom60",
-              "name": "Mom60",
-              "rohwert": -0.597867,
-              "perzentil": 11.75,
-              "gewicht_pct": 5,
-              "gewicht_renormiert_pct": 5.0,
-              "beitrag_punkte": 0.59,
-              "beitrag_vs_50": -1.91,
-              "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
-              "reason": null
-            }
-          ],
-          "quellen": {
-            "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
-            "kurse": "Alpaca Tagesbars, adjustment=all",
-            "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
-          }
-        }
-      },
-      {
-        "ticker": "AII",
-        "name": "American Integrity Insurance Group, Inc. Common Stock",
-        "score": 81.3,
-        "sektor": "Fire, Marine & Casualty Insurance",
-        "boerse": "NYSE",
-        "preis": {
-          "wert": 29.45,
-          "waehrung": "USD",
-          "datum": "2026-12-24"
-        },
-        "kennzahlen": [
-          {
-            "name": "Umsatzrendite",
-            "rohwert": 0.671774,
-            "perzentil": 73.1,
-            "gewicht": 25,
-            "beitrag": 18.27
-          },
-          {
-            "name": "FCF-Marge",
-            "rohwert": 0.755558,
-            "perzentil": 90.47,
-            "gewicht": 25,
-            "beitrag": 22.62
-          },
-          {
-            "name": "ROE",
-            "rohwert": 0.264031,
-            "perzentil": 91.84,
-            "gewicht": 15,
-            "beitrag": 13.78
-          },
-          {
-            "name": "Gewinnrendite",
-            "rohwert": 0.176231,
-            "perzentil": 91.67,
-            "gewicht": 10,
-            "beitrag": 9.17
-          },
-          {
-            "name": "Buchwertrendite",
-            "rohwert": 0.677826,
-            "perzentil": 35.41,
-            "gewicht": 10,
-            "beitrag": 3.54
-          },
-          {
-            "name": "Abstand 52W-Hoch",
-            "rohwert": -0.036637,
-            "perzentil": 92.25,
-            "gewicht": 10,
-            "beitrag": 9.22
-          },
-          {
-            "name": "Mom60",
-            "rohwert": 0.178471,
-            "perzentil": 93.28,
-            "gewicht": 5,
-            "beitrag": 4.66
-          }
-        ],
-        "filing_datum": "2026-11-12",
-        "datenqualitaet": 91.7,
-        "liquiditaet": "B",
-        "quelle": "EDGAR companyfacts / Alpaca Tagesbars / Universum v2.5",
-        "detail": {
-          "score_exakt": 81.2659,
-          "rank": 5,
-          "segment": "kern",
-          "cik": "0002007587",
-          "mic": "XNYS",
-          "division_sic": "H_finanzen_immobilien",
-          "market_cap": 577077668.15,
-          "market_cap_reason": "ok",
-          "shares": 19595167.0,
-          "kennzahlen_vorhanden": 7,
-          "gewicht_vorhanden_pct": 100,
-          "available_date": "2026-11-12",
-          "filing_age_days": 45.0,
-          "revenue_period_end": "2026-09-30",
-          "cash_ratio": 0.152341,
-          "zone_cash_gt50": false,
-          "revenue": 387666000.0,
-          "net_income": 103278000.0,
-          "cfo": 297881000.0,
-          "capex": 4977000.0,
-          "fcf": 292904000.0,
-          "fcf_reason": null,
-          "cash": 247354000.0,
-          "debt": 412000.0,
-          "equity_common": 391158000.0,
-          "assets": 1623682000.0,
-          "eps_diluted": 5.190000000000001,
-          "unterbewertet_flag": true,
-          "neu_flag": true,
-          "stand": "2026-12-27",
-          "kennzahlen_detail": [
-            {
-              "key": "sales_yield",
-              "name": "Umsatzrendite",
-              "rohwert": 0.671774,
-              "perzentil": 73.1,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 25.0,
-              "beitrag_punkte": 18.27,
-              "beitrag_vs_50": 5.77,
-              "formel": "Umsatz / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "fcf_margin",
-              "name": "FCF-Marge",
-              "rohwert": 0.755558,
-              "perzentil": 90.47,
-              "gewicht_pct": 25,
-              "gewicht_renormiert_pct": 25.0,
-              "beitrag_punkte": 22.62,
-              "beitrag_vs_50": 10.12,
-              "formel": "(CFO - Capex) / Umsatz",
-              "reason": null
-            },
-            {
-              "key": "roe",
-              "name": "ROE",
-              "rohwert": 0.264031,
-              "perzentil": 91.84,
-              "gewicht_pct": 15,
-              "gewicht_renormiert_pct": 15.0,
-              "beitrag_punkte": 13.78,
-              "beitrag_vs_50": 6.28,
-              "formel": "Net Income / Eigenkapital",
-              "reason": null
-            },
-            {
-              "key": "earnings_yield",
-              "name": "Gewinnrendite",
-              "rohwert": 0.176231,
-              "perzentil": 91.67,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 9.17,
-              "beitrag_vs_50": 4.17,
-              "formel": "EPS diluted / Kurs (Code-Definition, nicht NI/MCap)",
-              "reason": null
-            },
-            {
-              "key": "book_yield",
-              "name": "Buchwertrendite",
-              "rohwert": 0.677826,
-              "perzentil": 35.41,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 3.54,
-              "beitrag_vs_50": -1.46,
-              "formel": "Eigenkapital (common) / Marktkapitalisierung",
-              "reason": null
-            },
-            {
-              "key": "dist_52w",
-              "name": "Abstand 52W-Hoch",
-              "rohwert": -0.036637,
-              "perzentil": 92.25,
-              "gewicht_pct": 10,
-              "gewicht_renormiert_pct": 10.0,
-              "beitrag_punkte": 9.22,
-              "beitrag_vs_50": 4.22,
-              "formel": "Kurs / 52-Wochen-Hoch - 1",
-              "reason": null
-            },
-            {
-              "key": "mom60",
-              "name": "Mom60",
-              "rohwert": 0.178471,
-              "perzentil": 93.28,
-              "gewicht_pct": 5,
-              "gewicht_renormiert_pct": 5.0,
-              "beitrag_punkte": 4.66,
-              "beitrag_vs_50": 2.16,
-              "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1",
-              "reason": null
-            }
-          ],
-          "quellen": {
-            "fundamentals": "EDGAR companyfacts (Daily Refresh 2026-12-27)",
-            "kurse": "Alpaca Tagesbars, adjustment=all",
-            "boerse_sektor": "Universum v2.5 (Nasdaq Trader)"
-          }
-        }
-      }
-    ],
-    "unterbewertet": [],
-    "neu": []
-  },
   "detail_schema": {
     "version": 1,
     "hinweis": "Additiv zu schema_version 1, Lauf7 ignoriert Detailfelder, Lauf8 rendert sie. Papierliste, keine Kaufempfehlung.",
     "perzentil_methode": "pct_v1_sic_division_min30_broad_fallback (SIC-Division, min. 30, sonst breit)",
     "beitrag": "beitrag_punkte = perzentil * gewicht / gewicht_vorhanden, Summe = score_exakt (Rundung). beitrag_vs_50 wie Erklaerung in kandidaten_2026-12-27.csv."
   }
-}
-;
+};
 const SEGMENTE = [["kern","Kern"],["unterbewertet","Unterbewertet"],["neu","Neu / nicht etabliert"]];
 let DATA = FALLBACK, aktiv = "kern";
 const fmt = n => typeof n === "number" ? (n === 0 ? 0 : n).toLocaleString("de-DE") : n;
@@ -1191,25 +918,25 @@ const alterTage = iso => { const d = standDatum(iso), h = new Date(); return Mat
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 let suche="", sortierung="rang", detailTicker=null, vergleichTicker="";
-function scoreKlasse(v){return v>=80?"s80":v>=60?"s60":"slow";}
+function scoreKlasse(v){const r=Number(v.toFixed(1));return r>=80?"s80":r>=60?"s60":"slow";}
+function rangListe(liste){const r=liste.map((k,i)=>i>0&&liste[i-1].score===k.score?null:i+1);for(let i=1;i<r.length;i++)if(r[i]===null)r[i]=r[i-1];return r;}
 function renderKandidaten(){
-  const fokusId = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("tab-") ? document.activeElement.id : null;
+  const ae=document.activeElement; const fokusId=ae&&ae.id&&ae.id.startsWith("tab-")?ae.id:null; const fokusTicker=ae&&ae.classList&&ae.classList.contains("tickerbtn")?ae.dataset.ticker:null; const fokusDetail=ae&&(ae.id==="vergleich"||ae.id==="detail-zu")?ae.id:null;
   document.getElementById("tabs").innerHTML = SEGMENTE.map(([k,label]) =>
     `<button type="button" role="tab" id="tab-${k}" aria-controls="kandidaten" aria-selected="${k===aktiv}" tabindex="${k===aktiv?0:-1}" data-seg="${k}" class="${k===aktiv?"active":""}">${label} (${(DATA.kandidaten[k]||[]).length})</button>`).join("");
   const tabs=[...document.querySelectorAll("#tabs button")];
   tabs.forEach((b,i)=>{
-    b.onclick=()=>{aktiv=b.dataset.seg;renderKandidaten();document.getElementById("tab-"+aktiv).focus();};
+    b.onclick=()=>{aktiv=b.dataset.seg;detailTicker=null;vergleichTicker="";renderKandidaten();document.getElementById("tab-"+aktiv).focus();};
     b.onkeydown=e=>{
       if(!["ArrowRight","ArrowLeft","Home","End"].includes(e.key))return;
       e.preventDefault();
       const n=e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(e.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
-      aktiv=tabs[n].dataset.seg;renderKandidaten();document.getElementById("tab-"+aktiv).focus();
+      aktiv=tabs[n].dataset.seg;detailTicker=null;vergleichTicker="";renderKandidaten();document.getElementById("tab-"+aktiv).focus();
     };
   });
   document.getElementById("kandidaten").setAttribute("aria-labelledby","tab-"+aktiv);
   const liste = DATA.kandidaten[aktiv] || [];
-  const rang = liste.map((k,i)=> i>0 && liste[i-1].score===k.score ? null : i+1);
-  for(let i=1;i<rang.length;i++) if(rang[i]===null) rang[i]=rang[i-1];
+  const rang = rangListe(liste);
   const gleichstand = liste.some((k,i)=> i>0 && liste[i-1].score===k.score);
   let anzeige = liste.map((k,i)=>({k,rang:rang[i]}));
   if(suche) anzeige = anzeige.filter(({k})=>k.ticker.toLowerCase().includes(suche)||(k.name||"").toLowerCase().includes(suche));
@@ -1220,54 +947,75 @@ function renderKandidaten(){
     : !anzeige.length
     ? `<div class="empty">Keine Treffer für die Suche in diesem Segment. Suche zurücksetzen, um alle Kandidaten zu sehen.</div>`
     : `<table><caption class="muted">Papierliste ${esc(SEGMENTE.find(([k])=>k===aktiv)[1])}, keine Kaufempfehlung</caption><thead><tr><th scope="col" class="num">Rang</th><th scope="col">Ticker</th><th scope="col" class="num">Score (1–100)</th></tr></thead><tbody>${
-        anzeige.map(({k,rang:r})=>`<tr><td class="num">Rang ${r}</td><td><button type="button" class="tickerbtn" data-ticker="${esc(k.ticker.trim())}" aria-haspopup="true">${esc(k.ticker.trim())}</button>${k.name?`<div class="muted">${esc(k.name)}</div>`:""}</td><td class="num"><span class="score">${fmtDez(k.score,1)}</span><div class="bar ${scoreKlasse(k.score)}" role="meter" aria-valuenow="${k.score}" aria-valuemin="1" aria-valuemax="100" aria-label="Score ${esc(k.ticker.trim())}" aria-valuetext="${fmtDez(k.score,1)} von 100"><i style="width:${Math.max(0,Math.min(100,k.score))}%"></i></div></td></tr>`).join("")
+        anzeige.map(({k,rang:r})=>`<tr><td class="num">Rang ${r}</td><td><button type="button" class="tickerbtn" data-ticker="${esc(k.ticker.trim())}" aria-controls="detail" aria-expanded="${detailTicker===k.ticker.trim()}">${esc(k.ticker.trim())}</button>${k.name?`<div class="muted">${esc(k.name.trim())}</div>`:""}</td><td class="num"><span class="score">${fmtDez(k.score,1)}</span><div class="bar ${scoreKlasse(k.score)}" role="meter" aria-valuenow="${k.score}" aria-valuemin="1" aria-valuemax="100" aria-label="Score ${esc(k.ticker.trim())}" aria-valuetext="${fmtDez(k.score,1)} von 100"><i style="width:${Math.max(0,Math.min(100,k.score))}%"></i></div></td></tr>`).join("")
       }</tbody></table><p class="legend">Score-Bänder: ab 80, 60–79, unter 60. Farbe zeigt nur das Band, kein Kauf-Signal.</p>` + (gleichstand ? '<p class="muted">Gleichstand: gleicher Score teilt den Rang, der nächste Rang überspringt die geteilten Plätze.</p>' : "");
-  document.querySelectorAll(".tickerbtn").forEach(b=>b.onclick=()=>{detailTicker=b.dataset.ticker;renderDetail();});
+  document.querySelectorAll(".tickerbtn").forEach(b=>b.onclick=()=>{detailTicker=detailTicker===b.dataset.ticker?null:b.dataset.ticker;vergleichTicker="";renderKandidaten();const n=[...document.querySelectorAll(".tickerbtn")].find(x=>x.dataset.ticker===b.dataset.ticker);if(n)n.focus();});
+  const tr=document.getElementById("treffer"); if(tr) tr.textContent=liste.length?`${anzeige.length} von ${liste.length} Kandidaten im Segment ${SEGMENTE.find(([k])=>k===aktiv)[1]}`:"";
   renderDetail();
-  if(fokusId && document.activeElement===document.body){ const f=document.getElementById(fokusId); if(f) f.focus(); }
+  if(document.activeElement===document.body){
+    if(fokusId){const f=document.getElementById(fokusId);if(f)f.focus();}
+    else if(fokusDetail){const f=document.getElementById(fokusDetail);if(f)f.focus();}
+    else if(fokusTicker){const f=[...document.querySelectorAll(".tickerbtn")].find(x=>x.dataset.ticker===fokusTicker);if(f)f.focus();}
+  }
 }
 
 function quelleHtml(q){if(!q)return "";if(typeof q==="string")return esc(q);return q.url?`<a href="${esc(q.url)}" rel="noopener noreferrer" target="_blank">${esc(q.name)}</a>`:esc(q.name);}
 function detailMeta(k){
   const zeilen=[];
-  if(k.sektor)zeilen.push(["Sektor",esc(k.sektor)]);
-  if(k.boerse)zeilen.push(["Börse",esc(k.boerse)]);
+  if(k.sektor||k.sector)zeilen.push(["Sektor",esc(k.sektor||k.sector)]); if(k.cik)zeilen.push(["CIK",esc(k.cik)]);
+  if(k.boerse||k.exchange)zeilen.push(["Börse",esc((k.boerse||k.exchange)+(k.mic?" ("+k.mic+")":""))]);
   if(k.preis)zeilen.push(["Preis",fmtDez(k.preis.wert,2)+" "+esc(k.preis.waehrung)+" ("+esc(datumFmt(k.preis.datum))+")"]);
+  if(k.price!==undefined&&k.price!==null)zeilen.push(["Preis",fmtDez(k.price,2)+" "+esc(k.currency||"")+(k.price_date?" ("+esc(datumFmt(k.price_date))+")":"")]);
+  if(k.market_cap)zeilen.push(["Marktkapitalisierung",fmtDez(k.market_cap/1e9,2)+" Mrd. "+esc(k.currency||"")]);
+  if(k.filing_date)zeilen.push(["Filing-Datum",esc(datumFmt(k.filing_date))+(k.filing_age_days!=null?" ("+fmt(k.filing_age_days)+" Tage alt)":"")]);
+  if(k.data_quality!==undefined&&k.data_quality!==null)zeilen.push(["Datenqualität",fmtDez(k.data_quality,1)+" / 100"]);
+  if(k.liquidity_class)zeilen.push(["Liquidität",esc(k.liquidity_class)]);
+  if(k.cash_ratio!==undefined&&k.cash_ratio!==null)zeilen.push(["Cash-Quote",fmtDez(k.cash_ratio*100,1)+" %"]);
+  for(const [f,l] of [["revenue","Umsatz"],["net_income","Net Income"],["cfo","CFO"],["capex","Capex"],["fcf","FCF"],["cash","Cash"],["debt","Debt"],["equity_common","Equity (common)"],["assets","Assets"]]) if(k[f]!==undefined&&k[f]!==null)zeilen.push([l,fmtDez(k[f]/1e9,2)+" Mrd. "+esc(k.currency||"")]);
+  if(k.fcf===null&&k.fcf_reason)zeilen.push(["FCF","nicht vorhanden ("+esc(k.fcf_reason)+")"]);
+  if(k.eps_diluted!==undefined&&k.eps_diluted!==null)zeilen.push(["EPS diluted",fmtDez(k.eps_diluted,2)]);
+  if(k.quellen)zeilen.push(["Quellen",Object.entries(k.quellen).map(([a,b])=>esc(a)+": "+esc(b)).join("; ")]);
   if(k.filing_datum)zeilen.push(["Filing-Datum",esc(datumFmt(k.filing_datum))]);
   if(k.datenqualitaet!==undefined)zeilen.push(["Datenqualität",fmtDez(k.datenqualitaet,0)+" / 100"]);
   if(k.liquiditaet)zeilen.push(["Liquidität",esc(k.liquiditaet)]);
+  if(k.available_date)zeilen.push(["Verfügbar ab",esc(datumFmt(k.available_date))]);
+  if(k.revenue_period_end)zeilen.push(["Umsatz Periodenende",esc(datumFmt(k.revenue_period_end))]);
+  if(k.division_sic)zeilen.push(["SIC-Division",esc(k.division_sic)]);
+  if(k.shares!==undefined&&k.shares!==null)zeilen.push(["Aktien",fmt(k.shares)]);
+  if(k.kennzahlen_vorhanden!==undefined&&k.kennzahlen_vorhanden!==null)zeilen.push(["Kennzahlen vorhanden",fmt(k.kennzahlen_vorhanden)+(k.gewicht_vorhanden_pct!==undefined&&k.gewicht_vorhanden_pct!==null?" (Gewicht "+fmt(k.gewicht_vorhanden_pct)+" %)":"")]);
+  if(k.score_exakt!==undefined&&k.score_exakt!==null)zeilen.push(["Score exakt",fmtDez(k.score_exakt,2)]);
   if(k.quelle)zeilen.push(["Quelle",quelleHtml(k.quelle)]);
   return zeilen.length?`<dl class="status">${zeilen.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`:`<p class="muted">Keine Zusatzinformationen in data.json für diesen Kandidaten. Keine erfundenen Werte.</p>`;
 }
 function kennzahlenTabelle(k){
-  if(!k.kennzahlen||!k.kennzahlen.length)return `<p class="muted">Kennzahlen und Formel-Beiträge sind in data.json für diesen Kandidaten nicht vorhanden.</p>`;
-  return `<table><caption class="muted">Kennzahlen ${esc(k.ticker.trim())}</caption><thead><tr><th scope="col">Kennzahl</th><th scope="col" class="num">Rohwert</th><th scope="col" class="num">Perzentil</th><th scope="col" class="num">Gewicht</th><th scope="col" class="num">Beitrag</th></tr></thead><tbody>${k.kennzahlen.map(m=>`<tr><td>${esc(m.name)}</td><td class="num">${m.rohwert===undefined?"—":fmtDez(m.rohwert,4)}</td><td class="num">${m.perzentil===undefined?"—":fmtDez(m.perzentil,1)}</td><td class="num">${m.gewicht===undefined?"—":fmt(m.gewicht)+" %"}</td><td class="num">${m.beitrag===undefined?"—":fmtDez(m.beitrag,2)}</td></tr>`).join("")}</tbody></table>`;
+  const kd=k.kennzahlen_detail||k.kennzahlen; if(!kd||!kd.length)return `<p class="muted">Kennzahlen und Formel-Beiträge sind in data.json für diesen Kandidaten nicht vorhanden.</p>`;
+  return `<div class="tabscroll" tabindex="0" role="region" aria-label="Kennzahlen ${esc(k.ticker.trim())}"><table><caption class="muted">Kennzahlen ${esc(k.ticker.trim())}${DATA.detail_schema&&DATA.detail_schema.perzentil_methode?" · Perzentil: "+esc(DATA.detail_schema.perzentil_methode):""}</caption><thead><tr><th scope="col">Kennzahl</th><th scope="col" class="num">Rohwert</th><th scope="col" class="num">Perzentil</th><th scope="col" class="num">Gewicht</th><th scope="col" class="num">Beitrag</th></tr></thead><tbody>${kd.map(m=>`<tr><td>${esc(m.name)}</td><td class="num">${m.rohwert===undefined||m.rohwert===null?"—":fmtDez(m.rohwert,4)}</td><td class="num">${m.perzentil===undefined||m.perzentil===null?"—":fmtDez(m.perzentil,1)}</td><td class="num">${(m.gewicht_pct??m.gewicht)===undefined||(m.gewicht_pct??m.gewicht)===null?"—":fmt(m.gewicht_pct??m.gewicht)+" %"}</td><td class="num">${(m.beitrag_punkte??m.beitrag)===undefined||(m.beitrag_punkte??m.beitrag)===null?(m.reason?esc(m.reason):"—"):fmtDez(m.beitrag_punkte??m.beitrag,2)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function vergleichTabelle(k,v){
-  const namen=[...new Set([...(k.kennzahlen||[]),...(v.kennzahlen||[])].map(m=>m.name))];
+  const namen=[...new Set([...(k.kennzahlen_detail||k.kennzahlen||[]),...(v.kennzahlen_detail||v.kennzahlen||[])].map(m=>m.name))];
   if(!namen.length)return `<p class="muted">Kennzahlen-Vergleich nicht möglich: keine Kennzahlen in data.json.</p>`;
-  const zelle=(x,n)=>{const m=(x.kennzahlen||[]).find(y=>y.name===n);return m?`Perzentil ${m.perzentil===undefined?"—":fmtDez(m.perzentil,1)} · Beitrag ${m.beitrag===undefined?"—":fmtDez(m.beitrag,2)}`:"—";};
-  return `<table><caption class="muted">Kennzahlen-Vergleich</caption><thead><tr><th scope="col">Kennzahl</th><th scope="col">${esc(k.ticker.trim())}</th><th scope="col">${esc(v.ticker.trim())}</th></tr></thead><tbody>${namen.map(n=>`<tr><td>${esc(n)}</td><td>${zelle(k,n)}</td><td>${zelle(v,n)}</td></tr>`).join("")}</tbody></table>`;
+  const zelle=(x,n)=>{const m=(x.kennzahlen_detail||x.kennzahlen||[]).find(y=>y.name===n);return m?`Perzentil ${m.perzentil===undefined||m.perzentil===null?"—":fmtDez(m.perzentil,1)} · Beitrag ${(m.beitrag_punkte??m.beitrag)===undefined||(m.beitrag_punkte??m.beitrag)===null?(m.reason?esc(m.reason):"—"):fmtDez(m.beitrag_punkte??m.beitrag,2)}`:"—";};
+  return `<div class="tabscroll" tabindex="0" role="region" aria-label="Kennzahlen-Vergleich"><table><caption class="muted">Kennzahlen-Vergleich</caption><thead><tr><th scope="col">Kennzahl</th><th scope="col">${esc(k.ticker.trim())}</th><th scope="col">${esc(v.ticker.trim())}</th></tr></thead><tbody>${namen.map(n=>`<tr><td>${esc(n)}</td><td>${zelle(k,n)}</td><td>${zelle(v,n)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function renderDetail(){
   const el=document.getElementById("detail"); if(!el) return;
   const liste=DATA.kandidaten[aktiv]||[];
   const k=liste.find(x=>x.ticker.trim()===detailTicker);
   if(!k){el.hidden=true;el.innerHTML="";return;}
-  const rang=liste.indexOf(k)+1;
+  const raenge=rangListe(liste); const rang=raenge[liste.indexOf(k)];
   const andere=liste.filter(x=>x!==k);
   const v=andere.find(x=>x.ticker.trim()===vergleichTicker);
   el.hidden=false;
-  el.innerHTML=`<h3>${esc(k.ticker.trim())}${k.name?" — "+esc(k.name):""}</h3>
+  el.innerHTML=`<h3>${esc(k.ticker.trim())}${k.name?" — "+esc(k.name.trim()):""}</h3>
   <p>Segment ${esc(SEGMENTE.find(([x])=>x===aktiv)[1])} · Rang ${rang} · Score <strong>${fmtDez(k.score,1)}</strong> von 100</p>
   ${detailMeta(k)}${kennzahlenTabelle(k)}
   <label>Vergleich mit <select id="vergleich"><option value="">— wählen —</option>${andere.map(x=>`<option value="${esc(x.ticker.trim())}"${v===x?" selected":""}>${esc(x.ticker.trim())}</option>`).join("")}</select></label>
-  ${v?`<div class="vergleich"><div><strong>${esc(k.ticker.trim())}</strong><div class="kpi">${fmtDez(k.score,1)}</div><div class="muted">Rang ${rang}</div></div><div><strong>${esc(v.ticker.trim())}</strong><div class="kpi">${fmtDez(v.score,1)}</div><div class="muted">Rang ${liste.indexOf(v)+1}</div></div></div>${vergleichTabelle(k,v)}`:""}
+  ${v?`<div class="vergleich"><div><strong>${esc(k.ticker.trim())}</strong><div class="kpi">${fmtDez(k.score,1)}</div><div class="muted">Rang ${rang}</div></div><div><strong>${esc(v.ticker.trim())}</strong><div class="kpi">${fmtDez(v.score,1)}</div><div class="muted">Rang ${raenge[liste.indexOf(v)]}</div></div></div>${vergleichTabelle(k,v)}`:""}
   <p><button type="button" id="detail-zu">Detail schließen (Esc)</button></p>`;
   const sel=document.getElementById("vergleich"); if(sel) sel.onchange=()=>{vergleichTicker=sel.value;renderDetail();const n=document.getElementById("vergleich");if(n)n.focus();};
   const zu=document.getElementById("detail-zu"); if(zu) zu.onclick=schliesseDetail;
 }
-function schliesseDetail(){const t=detailTicker;detailTicker=null;vergleichTicker="";renderDetail();const b=document.querySelector(`.tickerbtn[data-ticker="${CSS.escape(t||"")}"]`);if(b)b.focus();}
+function schliesseDetail(){const t=detailTicker;detailTicker=null;vergleichTicker="";renderKandidaten();const b=[...document.querySelectorAll(".tickerbtn")].find(x=>x.dataset.ticker===t);if(b)b.focus();else document.getElementById("tab-"+aktiv).focus();}
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&detailTicker)schliesseDetail();});
 function render(){
   const standEl = document.getElementById("stand"); standEl.textContent = datumFmt(DATA.stand); standEl.dateTime = DATA.stand;
@@ -1294,7 +1042,7 @@ function render(){
     <dt>US bewertbar</dt><dd><strong>${fmt(d.us_bewertbar_v41)}</strong></dd>
     <dt>EU Teilscore</dt><dd><strong>${fmt(d.eu_teilscore)}</strong></dd>
     <dt>EU ok</dt><dd>${fmt(d.eu_ok)} von ${fmt(d.eu_gesamt)}</dd>
-    <dt>Refresh</dt><dd>${esc(d.refresh)}</dd><dt>Quelle</dt><dd>${zustand==="fallback"?"eingebetteter Fallback":"data.json"}</dd><dt>Stand</dt><dd>${esc(datumFmt(DATA.stand))} (${alterTage(DATA.stand)===0?"heute":fmt(alterTage(DATA.stand))+" Tage alt"})</dd>`;
+    <dt>Refresh</dt><dd>${esc(d.refresh)}</dd><dt>Quelle</dt><dd>${zustand==="bereit"?"data.json":zustand==="laden"?"eingebetteter Fallback (data.json lädt)":"eingebetteter Fallback"}</dd><dt>Stand</dt><dd>${esc(datumFmt(DATA.stand))} (${alterTage(DATA.stand)<0?"Stand liegt in der Zukunft":alterTage(DATA.stand)===0?"heute":alterTage(DATA.stand)===1?"1 Tag alt":fmt(alterTage(DATA.stand))+" Tage alt"})</dd>`;
   document.getElementById("news").innerHTML =
     `<div>US: ${esc(DATA.news.us)}</div><div>EU: ${esc(DATA.news.eu)}</div>` +
     (DATA.news.eintraege||[]).filter(n=>(n.datum&&n.datum.trim())||(n.titel&&n.titel.trim())).map(n=>{const d=(n.datum||"").trim();return `<div class="muted">${isoDatumOk(d)?`<time datetime="${esc(d)}">${esc(datumFmt(d))}</time>`:esc(d)} ${esc((n.titel||"").trim())}</div>`;}).join("");
@@ -1324,6 +1072,15 @@ function valide(j){
         && (x.datenqualitaet===undefined||(num(x.datenqualitaet)&&x.datenqualitaet>=0&&x.datenqualitaet<=100))
         && (x.preis===undefined||(x.preis&&num(x.preis.wert)&&x.preis.wert>=0&&str(x.preis.waehrung)&&isoDatumOk(x.preis.datum)))
         && (x.quelle===undefined||str(x.quelle)||(x.quelle&&str(x.quelle.name)&&(x.quelle.url===undefined||/^https?:\/\//.test(x.quelle.url))))
+        && ["cik","exchange","mic","sector","division_sic","currency","liquidity_class"].every(f=>x[f]===undefined||x[f]===null||str(x[f]))
+        && ["score_exakt","market_cap","shares","cash_ratio","revenue","net_income","cfo","capex","fcf","cash","debt","equity_common","assets","eps_diluted","data_quality","price","gewicht_vorhanden_pct"].every(f=>x[f]===undefined||x[f]===null||num(x[f]))
+        && ["filing_date","price_date","available_date","revenue_period_end"].every(f=>x[f]===undefined||x[f]===null||isoDatumOk(x[f]))
+        && (x.filing_age_days===undefined||x.filing_age_days===null||(num(x.filing_age_days)&&x.filing_age_days>=0))
+        && (x.kennzahlen_vorhanden===undefined||x.kennzahlen_vorhanden===null||(Number.isInteger(x.kennzahlen_vorhanden)&&x.kennzahlen_vorhanden>=0))
+        && (x.data_quality===undefined||x.data_quality===null||(num(x.data_quality)&&x.data_quality>=0&&x.data_quality<=100))
+        && (x.price===undefined||x.price===null||(num(x.price)&&x.price>=0))
+        && (x.quellen===undefined||x.quellen===null||(typeof x.quellen==="object"&&!Array.isArray(x.quellen)&&Object.values(x.quellen).every(v=>typeof v==="string")))
+        && (x.kennzahlen_detail===undefined||(Array.isArray(x.kennzahlen_detail)&&x.kennzahlen_detail.every(m=>m&&typeof m==="object"&&!Array.isArray(m)&&str(m.name)&&(m.reason===undefined||m.reason===null||str(m.reason))&&["rohwert","beitrag_punkte"].every(f=>m[f]===undefined||m[f]===null||num(m[f]))&&["perzentil","gewicht_pct"].every(f=>m[f]===undefined||m[f]===null||(num(m[f])&&m[f]>=0&&m[f]<=100)))&&new Set(x.kennzahlen_detail.map(m=>m.name.trim().toLowerCase())).size===x.kennzahlen_detail.length))
         && (x.kennzahlen===undefined||(Array.isArray(x.kennzahlen)&&x.kennzahlen.every(m=>m&&str(m.name)&&(m.rohwert===undefined||num(m.rohwert))&&(m.perzentil===undefined||(num(m.perzentil)&&m.perzentil>=0&&m.perzentil<=100))&&(m.gewicht===undefined||(num(m.gewicht)&&m.gewicht>=0&&m.gewicht<=100))&&(m.beitrag===undefined||num(m.beitrag))))) && x.score>=1 && x.score<=100)
         && j.kandidaten[k].every((x,i,a)=>i===0 || a[i-1].score>=x.score)
         && new Set(j.kandidaten[k].map(x=>x.ticker.trim().toUpperCase())).size===j.kandidaten[k].length)
@@ -1342,7 +1099,8 @@ function valide(j){
         && sv && str(sv.zeitraum) && num(sv.portfolio_pct) && num(sv.benchmark_pct) && num(sv.ueberschuss_pp)
         && Math.abs(j.backtest.ueberschuss_pp-(j.backtest.portfolio_netto_eur_pct-j.backtest.benchmark_pct))<=0.2
         && Math.abs(sv.ueberschuss_pp-(sv.portfolio_pct-sv.benchmark_pct))<=0.2
-    && Array.isArray(j.koordination) && j.koordination.every(k=>k && str(k.wer) && str(k.aufgabe));
+    && Array.isArray(j.koordination) && j.koordination.every(k=>k && str(k.wer) && str(k.aufgabe))
+    && (j.detail_schema===undefined||(j.detail_schema&&typeof j.detail_schema==="object"&&!Array.isArray(j.detail_schema)&&["hinweis","perzentil_methode","beitrag"].every(f=>j.detail_schema[f]===undefined||typeof j.detail_schema[f]==="string")));
 }
 let letztesAlter = null;
 function statusZeigen(){
@@ -1399,10 +1157,13 @@ if(document.addEventListener) document.addEventListener("visibilitychange", () =
 document.getElementById("suche").addEventListener("input",e=>{suche=e.target.value.trim().toLowerCase();renderKandidaten();});
 document.getElementById("sortierung").addEventListener("change",e=>{sortierung=e.target.value;renderKandidaten();});
 document.getElementById("csv").addEventListener("click",()=>{
-  const zeilen=[["segment","rang","ticker","name","score","sektor","boerse","preis","waehrung","preis_datum","filing_datum","datenqualitaet","liquiditaet","quelle"]];
-  for(const [seg] of SEGMENTE) (DATA.kandidaten[seg]||[]).forEach((k,i)=>zeilen.push([seg,i+1,k.ticker.trim(),k.name||"",String(k.score).replace(".",","),k.sektor||"",k.boerse||"",k.preis?String(k.preis.wert).replace(".",","):"",k.preis?k.preis.waehrung:"",k.preis?k.preis.datum:"",k.filing_datum||"",k.datenqualitaet??"",k.liquiditaet||"",typeof k.quelle==="string"?k.quelle:(k.quelle?k.quelle.name:"")]));
-  const csv=zeilen.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\n");
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="kandidaten-papierliste.csv";a.click();URL.revokeObjectURL(a.href);
+  const quelle=zustand==="bereit"?"data.json":"eingebetteter Fallback";
+  const zeilen=[["stand","quelle","segment","rang","ticker","name","score","sektor","boerse","preis","waehrung","preis_datum","filing_datum","datenqualitaet","liquiditaet","quellen","hinweis"]];
+  const dez=v=>v===undefined||v===null?"":String(v).replace(".",",");
+  for(const [seg] of SEGMENTE){const liste=DATA.kandidaten[seg]||[];const raenge=rangListe(liste);liste.forEach((k,i)=>zeilen.push([DATA.stand,quelle,seg,raenge[i],k.ticker.trim(),(k.name||"").trim(),dez(k.score),k.sektor||k.sector||"",k.boerse||k.exchange||"",k.preis?dez(k.preis.wert):dez(k.price),k.preis?k.preis.waehrung:(k.currency||""),k.preis?k.preis.datum:(k.price_date||""),k.filing_datum||k.filing_date||"",dez(k.datenqualitaet??k.data_quality),k.liquiditaet||k.liquidity_class||"",typeof k.quelle==="string"?k.quelle:(k.quelle?k.quelle.name:(k.quellen?Object.entries(k.quellen).map(([a,b])=>a+": "+b).join("; "):"")),"Papierliste, keine Kaufempfehlung"]));}
+  const zelle=v=>{let t=String(v);if(/^[=+\-@\t\r]/.test(t))t="'"+t;return `"${t.replace(/"/g,'""')}"`;};
+  const csv=zeilen.map(r=>r.map(zelle).join(";")).join("\r\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));a.download="kandidaten-papierliste.csv";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
 </script>
 </body>
