@@ -31,6 +31,7 @@ header,main,footer,.warnbox{max-width:1280px;margin-inline:auto}
   .empty{border:1px dashed var(--line);border-radius:var(--radius);padding:22px;text-align:center;color:var(--muted)}
   @media(max-width:640px){header,main,footer{padding-inline:16px}.warnbox{margin-inline:16px}.row{grid-template-columns:110px 1fr 40px}.status{grid-template-columns:110px 1fr}}
   @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+td.num,th.num{text-align:right}
 </style>
 </head>
 <body>
@@ -39,10 +40,11 @@ header,main,footer,.warnbox{max-width:1280px;margin-inline:auto}
   <div class="sub">Persönliches Analyse-Dashboard · Score <span id="score-version">v4.1</span> (Arbeits-Hypothese) · Stand <span id="stand">–</span> · <span id="quelle" aria-live="polite"></span></div>
 </header>
 
+<div id="datenstatus" aria-live="polite" style="max-width:1280px;margin:16px auto 0;padding:12px 32px 0;font-size:14px">Lädt data.json …</div>
 <div class="warnbox" id="warnbox"></div>
 
 <div id="summary" style="max-width:1280px;margin:16px auto 0;padding:0 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px"></div>
-<main>
+<main aria-busy="true" id="main">
   <section class="card wide">
     <h2>Kandidaten <span class="pill">Papierliste</span></h2>
     <div class="tabs" id="tabs" role="tablist" aria-label="Segmente"></div>
@@ -174,10 +176,10 @@ function renderKandidaten(){
   document.getElementById("kandidaten").setAttribute("aria-labelledby","tab-"+aktiv);
   const liste = DATA.kandidaten[aktiv] || [];
   document.getElementById("kandidaten").innerHTML = liste.length
-    ? `<table><caption class="muted" style="text-align:left;padding:4px 6px">Papierliste, keine Kaufempfehlung</caption><thead><tr><th scope="col">Rang</th><th scope="col">Ticker</th><th scope="col">Score (1–100)</th></tr></thead><tbody>${
-        liste.map((k,i)=>`<tr><td>${i+1}</td><td>${esc(k.ticker)}</td><td><span class="score">${fmt(k.score)}</span><div class="bar" role="meter" aria-valuenow="${k.score}" aria-valuemin="0" aria-valuemax="100" aria-label="Score ${esc(k.ticker)}"><i style="width:${k.score}%"></i></div></td></tr>`).join("")
+    ? `<table><caption class="muted" style="text-align:left;padding:4px 6px">Papierliste, keine Kaufempfehlung</caption><thead><tr><th scope="col">Rang</th><th scope="col">Ticker</th><th scope="col" class="num">Score (1–100)</th></tr></thead><tbody>${
+        liste.map((k,i)=>`<tr><td>${i+1}</td><td>${esc(k.ticker)}</td><td class="num"><span class="score">${fmt(k.score)}</span><div class="bar" role="meter" aria-valuenow="${k.score}" aria-valuemin="0" aria-valuemax="100" aria-label="Score ${esc(k.ticker)}"><i style="width:${k.score}%"></i></div></td></tr>`).join("")
       }</tbody></table>`
-    : `<div class="empty">Segment noch leer — Befüllung nach Score-Lauf mit Gates, keine erfundene Zuordnung.</div>`;
+    : `<div class="empty">${aktiv==="neu"?"Segment Neu noch leer — noch kein Lauf mit Cash-Ausnahme geliefert.":"Segment noch leer — noch keine Kandidaten nach Gates geliefert."} Nächster Schritt: Daily Refresh und Score-Lauf mit Gates. Keine erfundene Zuordnung.</div>`;
 }
 
 function render(){
@@ -213,11 +215,31 @@ function render(){
     DATA.koordination.map(k=>`<span>${esc(k.wer)}</span><span>${esc(k.aufgabe)}</span>`).join("");
 }
 
+const STALE_TAGE = 4;
+let zustand = "laden", zustandGrund = "";
+function valide(j){
+  const num = v => typeof v === "number" && isFinite(v);
+  return j && j.schema_version===1 && typeof j.stand==="string"
+    && j.kandidaten && ["kern","unterbewertet","neu"].every(k=>Array.isArray(j.kandidaten[k])
+        && j.kandidaten[k].every(x=>x && typeof x.ticker==="string" && num(x.score)))
+    && j.score && Array.isArray(j.score.kennzahlen) && j.score.kennzahlen.every(k=>k.name && num(k.gewicht) && k.formel)
+    && j.datenstand && num(j.datenstand.us_bewertbar_v41) && num(j.datenstand.eu_teilscore)
+    && j.backtest && num(j.backtest.portfolio_netto_eur_pct) && num(j.backtest.break_even_totalverluste_je_kohorte)
+    && Array.isArray(j.koordination);
+}
+function statusZeigen(){
+  const alter = Math.floor((Date.now()-new Date(DATA.stand))/864e5);
+  const el = document.getElementById("datenstatus");
+  if(zustand==="fallback") el.innerHTML = `<strong>Fallback-Daten</strong> · Stand ${esc(DATA.stand)} · Grund: ${esc(zustandGrund)}. Nicht als frische Daten lesen.`;
+  else if(alter>STALE_TAGE) el.innerHTML = `<strong>Veraltet</strong> · Stand ${esc(DATA.stand)} (${alter} Tage alt, Schwelle ${STALE_TAGE} Tage) · Quelle data.json`;
+  else el.innerHTML = `<strong>Frische Daten</strong> · Stand ${esc(DATA.stand)} · Quelle data.json`;
+  document.getElementById("main").setAttribute("aria-busy","false");
+}
 render();
 fetch("data.json")
-  .then(r => { if(!r.ok) throw new Error(r.status); return r.json(); })
-  .then(j => { if(!(j && j.schema_version===1 && j.kandidaten && j.score && j.score.kennzahlen && j.datenstand && j.backtest && typeof j.stand==="string")) throw new Error("schema"); DATA = j; document.getElementById("quelle").textContent = "Daten: data.json"; render(); })
-  .catch(() => { document.getElementById("quelle").textContent = "Daten: eingebetteter Fallback — data.json nicht geladen"; });
+  .then(r => { if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+  .then(j => { if(!valide(j)) throw new Error("Schema unvollständig oder falsch"); DATA=j; zustand="bereit"; document.getElementById("quelle").textContent="Daten: data.json"; render(); statusZeigen(); })
+  .catch(e => { zustand="fallback"; zustandGrund=e.message; document.getElementById("quelle").textContent="Daten: eingebetteter Fallback"; render(); statusZeigen(); });
 </script>
 </body>
 </html>
