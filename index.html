@@ -47,7 +47,7 @@ td.num,th.num{text-align:right}
 ::selection{background:var(--accent);color:#08111f}
 @media(max-width:640px){#datenstatus,#summary{padding-inline:16px}.kpi{font-size:26px}}
 main>*,.status>*,.kpis>*,#summary>div{min-width:0}
-@media print{body{background:#fff;color:#111}header,main,footer,#datenstatus,#summary{max-width:none}.card,.warnbox{background:#fff;border-color:#999}.muted,th,#quelle,footer{color:#333}.score{color:#111}.bar{border:1px solid #999}.bar>i{background:#333}button,.skip{display:none}code{background:#eee}.warn-text{color:#7a5200}}
+@media print{body{background:#fff;color:#111}header,main,footer,#datenstatus,#summary{max-width:none}.card,.warnbox{background:#fff;border-color:#999}.muted,th,#quelle,footer,.sub,.pill,.empty{color:#333}.pill,.empty{border-color:#999}.score{color:#111}.bar{border:1px solid #999}.bar>i{background:#333}button,.skip{display:none}code{background:#eee}.warn-text{color:#7a5200}}
 @media(forced-colors:active){.bar{border:1px solid CanvasText}.bar>i{background:Highlight}button.active{forced-color-adjust:none;background:Highlight;color:HighlightText}.warnbox{border:2px solid CanvasText}}
 </style>
 </head>
@@ -246,7 +246,7 @@ let zustand = "laden", zustandGrund = "";
 function valide(j){
   const num = v => typeof v === "number" && isFinite(v);
   const zaehler = v => Number.isInteger(v) && v >= 0;
-  const str = v => typeof v === "string" && v.length > 0;
+  const str = v => typeof v === "string" && v.trim().length > 0;
   const standOk = v => { if(!str(v)) return false; const m = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(v);
     if(!m) return false; if(v.length>10 && isNaN(Date.parse(v))) return false;
     const d = new Date(+m[1], +m[2]-1, +m[3]);
@@ -259,6 +259,7 @@ function valide(j){
         && new Set(j.kandidaten[k].map(x=>x.ticker.toUpperCase())).size===j.kandidaten[k].length)
     && j.score && str(j.score.version) && Array.isArray(j.score.kennzahlen) && j.score.kennzahlen.length>0
         && j.score.kennzahlen.every(k=>k && str(k.name) && num(k.gewicht) && k.gewicht>=0 && k.gewicht<=100 && str(k.formel))
+        && Math.abs(j.score.kennzahlen.reduce((a,k)=>a+k.gewicht,0)-100)<=0.5
         && Array.isArray(j.score.regeln) && j.score.regeln.every(str)
     && j.datenstand && ["listings","stammaktien_instrumente","us_bewertbar_v41","eu_teilscore","eu_ok","eu_gesamt"].every(k=>zaehler(j.datenstand[k]))
         && j.datenstand.eu_ok <= j.datenstand.eu_gesamt && str(j.datenstand.refresh)
@@ -268,18 +269,21 @@ function valide(j){
         && num(j.backtest.benchmark_pct) && num(j.backtest.ueberschuss_pp)
         && num(j.backtest.break_even_totalverluste_je_kohorte) && j.backtest.break_even_totalverluste_je_kohorte>=0 && str(j.backtest.warnhinweis)
         && sv && str(sv.zeitraum) && num(sv.portfolio_pct) && num(sv.benchmark_pct) && num(sv.ueberschuss_pp)
+        && Math.abs(j.backtest.ueberschuss_pp-(j.backtest.portfolio_netto_eur_pct-j.backtest.benchmark_pct))<=0.2
+        && Math.abs(sv.ueberschuss_pp-(sv.portfolio_pct-sv.benchmark_pct))<=0.2
     && Array.isArray(j.koordination) && j.koordination.every(k=>k && str(k.wer) && str(k.aufgabe));
 }
 function statusZeigen(){
   const alter = alterTage(DATA.stand);
+  const alterText = alter===0 ? " (heute)" : alter===1 ? " (1 Tag alt)" : alter>1 ? ` (${alter} Tage alt)` : "";
   const el = document.getElementById("datenstatus");
   if(zustand==="fallback"){
-    el.innerHTML = `<strong>Fallback-Daten</strong> · Stand ${esc(datumFmt(DATA.stand))} · Grund: ${esc(zustandGrund)}. Nicht als frische Daten lesen. <button type="button" id="retry">Erneut laden</button>`;
+    el.innerHTML = `<strong>Fallback-Daten</strong> · Stand ${esc(datumFmt(DATA.stand))}${alterText} · Grund: ${esc(zustandGrund)}. Nicht als frische Daten lesen. <button type="button" id="retry">Erneut laden</button>`;
     document.getElementById("retry").onclick = () => { fokusNachLaden = true; ladeDaten(); };
   }
   else if(alter<0) el.innerHTML = `<strong>Stand liegt in der Zukunft</strong> · Stand ${esc(datumFmt(DATA.stand))} · Quelle data.json. Bitte Datenstand prüfen.`;
   else if(alter>STALE_TAGE) el.innerHTML = `<strong>Veraltet</strong> · Stand ${esc(datumFmt(DATA.stand))} (${alter} Tage alt, Schwelle ${STALE_TAGE} Tage) · Quelle data.json`;
-  else el.innerHTML = `<strong>Frische Daten</strong> · Stand ${esc(datumFmt(DATA.stand))} · Quelle data.json`;
+  else el.innerHTML = `<strong>Frische Daten</strong> · Stand ${esc(datumFmt(DATA.stand))}${alterText} · Quelle data.json`;
   document.getElementById("main").setAttribute("aria-busy","false");
   document.getElementById("summary").setAttribute("aria-busy","false");
   if(fokusNachLaden){ fokusNachLaden = false; el.focus(); }
