@@ -46,10 +46,13 @@ td.num,th.num{text-align:right}
 #summary .kpi{font-size:24px}
 ::selection{background:var(--accent);color:#08111f}
 @media(max-width:640px){#datenstatus,#summary{padding-inline:16px}.kpi{font-size:26px}}
+main>*,.status>*,.kpis>*,#summary>div{min-width:0}
+@media print{body{background:#fff;color:#111}header,main,footer,#datenstatus,#summary{max-width:none}.card,.warnbox{background:#fff;border-color:#999}.muted,th,#quelle,footer{color:#333}.score{color:#111}.bar{border:1px solid #999}.bar>i{background:#333}button,.skip{display:none}code{background:#eee}.warn-text{color:#7a5200}}
+@media(forced-colors:active){.bar{border:1px solid CanvasText}.bar>i{background:Highlight}button.active{forced-color-adjust:none;background:Highlight;color:HighlightText}.warnbox{border:2px solid CanvasText}}
 </style>
 </head>
 <body>
-<a class="skip" href="#main">Zum Inhalt springen</a>
+<a class="skip" href="#datenstatus">Zum Datenstatus und Inhalt springen</a>
 <header>
   <h1>Trading-Analyse-Tool</h1>
   <div class="sub">Persönliches Analyse-Dashboard · Score <span id="score-version">v4.1</span> (Arbeits-Hypothese) · Stand <time id="stand">–</time> · <span id="quelle">Daten: eingebetteter Fallback, data.json lädt</span></div>
@@ -192,7 +195,7 @@ function renderKandidaten(){
   document.getElementById("kandidaten").setAttribute("aria-labelledby","tab-"+aktiv);
   const liste = DATA.kandidaten[aktiv] || [];
   document.getElementById("kandidaten").innerHTML = liste.length
-    ? `<table><caption class="muted">Papierliste, keine Kaufempfehlung</caption><thead><tr><th scope="col">Rang</th><th scope="col">Ticker</th><th scope="col" class="num">Score (1–100)</th></tr></thead><tbody>${
+    ? `<table><caption class="muted">Papierliste ${esc(SEGMENTE.find(([k])=>k===aktiv)[1])}, keine Kaufempfehlung</caption><thead><tr><th scope="col">Rang</th><th scope="col">Ticker</th><th scope="col" class="num">Score (1–100)</th></tr></thead><tbody>${
         liste.map((k,i)=>`<tr><td>${i+1}</td><td>${esc(k.ticker)}</td><td class="num"><span class="score">${fmt(k.score)}</span><div class="bar" role="meter" aria-valuenow="${k.score}" aria-valuemin="0" aria-valuemax="100" aria-label="Score ${esc(k.ticker)}" aria-valuetext="${fmt(k.score)} von 100"><i style="width:${Math.max(0,Math.min(100,k.score))}%"></i></div></td></tr>`).join("")
       }</tbody></table>`
     : `<div class="empty">${aktiv==="neu"?"Segment Neu noch leer — noch kein Lauf mit Cash-Ausnahme geliefert.":"Segment noch leer — noch keine Kandidaten nach Gates geliefert."} Nächster Schritt: Daily Refresh und Score-Lauf mit Gates. Keine erfundene Zuordnung.</div>`;
@@ -244,14 +247,16 @@ function valide(j){
   const num = v => typeof v === "number" && isFinite(v);
   const zaehler = v => Number.isInteger(v) && v >= 0;
   const str = v => typeof v === "string" && v.length > 0;
-  const standOk = v => { if(!str(v)) return false; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
-    if(!m) return !isNaN(Date.parse(v));
+  const standOk = v => { if(!str(v)) return false; const m = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(v);
+    if(!m) return false; if(v.length>10 && isNaN(Date.parse(v))) return false;
     const d = new Date(+m[1], +m[2]-1, +m[3]);
     return d.getFullYear()===+m[1] && d.getMonth()===+m[2]-1 && d.getDate()===+m[3]; };
   const sv = j && j.backtest && j.backtest.sauberer_vergleich;
   return j && j.schema_version===1 && standOk(j.stand) && str(j.hinweis)
     && j.kandidaten && ["kern","unterbewertet","neu"].every(k=>Array.isArray(j.kandidaten[k])
-        && j.kandidaten[k].every(x=>x && str(x.ticker) && num(x.score) && x.score>=0 && x.score<=100))
+        && j.kandidaten[k].every(x=>x && str(x.ticker) && num(x.score) && x.score>=0 && x.score<=100)
+        && j.kandidaten[k].every((x,i,a)=>i===0 || a[i-1].score>=x.score)
+        && new Set(j.kandidaten[k].map(x=>x.ticker.toUpperCase())).size===j.kandidaten[k].length)
     && j.score && str(j.score.version) && Array.isArray(j.score.kennzahlen) && j.score.kennzahlen.length>0
         && j.score.kennzahlen.every(k=>k && str(k.name) && num(k.gewicht) && k.gewicht>=0 && k.gewicht<=100 && str(k.formel))
         && Array.isArray(j.score.regeln) && j.score.regeln.every(str)
@@ -283,6 +288,7 @@ let fokusNachLaden = false;
 function ladeDaten(){
   zustand = "laden";
   document.getElementById("datenstatus").textContent = "Lädt data.json …";
+  if(fokusNachLaden) document.getElementById("datenstatus").focus();
   document.getElementById("main").setAttribute("aria-busy","true");
   document.getElementById("summary").setAttribute("aria-busy","true");
   const abbruch = new AbortController();
@@ -290,7 +296,7 @@ function ladeDaten(){
   fetch("data.json", {signal: abbruch.signal, cache: "no-cache"})
     .then(r => { if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
     .then(j => { clearTimeout(zeitlimit); if(!valide(j)) throw new Error("Schema unvollständig oder falsch"); DATA=j; zustand="bereit"; document.getElementById("quelle").textContent="Daten: data.json"; render(); statusZeigen(); })
-    .catch(e => { DATA=FALLBACK; zustand="fallback"; clearTimeout(zeitlimit); zustandGrund = e.name==="AbortError" ? "Zeitüberschreitung beim Laden von data.json (8 s)" : e.message; document.getElementById("quelle").textContent="Daten: eingebetteter Fallback"; render(); statusZeigen(); });
+    .catch(e => { DATA=FALLBACK; zustand="fallback"; clearTimeout(zeitlimit); zustandGrund = e.name==="AbortError" ? "Zeitüberschreitung beim Laden von data.json (8 s)" : /^HTTP \d+$/.test(e.message) ? "data.json nicht erreichbar ("+e.message+")" : e.message==="Schema unvollständig oder falsch" ? e.message : "data.json konnte nicht geladen oder gelesen werden"; document.getElementById("quelle").textContent="Daten: eingebetteter Fallback"; render(); statusZeigen(); });
 }
 render();
 ladeDaten();
