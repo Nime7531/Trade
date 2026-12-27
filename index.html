@@ -13,7 +13,7 @@
   header{padding:var(--s5) var(--s6) var(--s2)} h1{margin:0;font-size:26px;letter-spacing:-.02em} .sub{color:var(--muted);margin-top:6px}
   main{padding:var(--s5) var(--s6) 40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:var(--s4)}
-  .wide{grid-column:1/-1} h2{margin:0 0 var(--s3);font-size:16px;font-weight:650;color:var(--text)} .muted{color:var(--muted);font-size:13px}
+  .wide{grid-column:1/-1} h2,h3{margin:0 0 var(--s3);font-size:16px;font-weight:650;color:var(--text)} .muted{color:var(--muted);font-size:13px}
   .warnbox{border:1px solid var(--warn);background:var(--warn-bg);border-radius:var(--radius);padding:14px 18px;margin:16px 32px 0}
   table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
   th{color:var(--muted);font-size:12px}
@@ -29,7 +29,7 @@
   code{background:var(--surface);padding:1px 6px;border-radius:6px;font-size:13px;overflow-wrap:anywhere}
   .row>*{min-width:0} td{overflow-wrap:anywhere} .mt{margin-top:var(--s4)} .warn-text{color:var(--warn)} caption{text-align:left;padding:4px 6px}
   .skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:#08111f;padding:10px 16px;border-radius:0 0 var(--radius) 0;font-weight:700}
-  .skip:focus{left:0} h1,h2{text-wrap:balance} #datenstatus button{margin-left:var(--s2)}
+  .skip:focus{left:0} h1,h2,h3{text-wrap:balance} p{text-wrap:pretty} .warn-inner{margin:0;max-width:72ch} #datenstatus button{margin-left:var(--s2)}
   .formula{font-size:14px;line-height:1.55} footer{padding:0 var(--s6) var(--s6);color:var(--muted);font-size:13px}
   #quelle{font-size:12px;color:var(--muted)}
 header,main,footer{max-width:1280px;margin-inline:auto}
@@ -62,7 +62,7 @@ main>*,.status>*,.kpis>*,#summary>div{min-width:0}
 <noscript><style>#datenstatus{display:none}</style><div class="warnbox"><strong>Keine Kaufempfehlung.</strong> JavaScript ist deaktiviert, deshalb können Papierliste, Datenstand und Break-even nicht geladen werden. Bitte JavaScript aktivieren oder data.json direkt prüfen.</div></noscript>
 <div class="warnbox" id="warnbox"></div>
 
-<div id="summary" aria-busy="true"></div>
+<div id="summary" role="region" aria-label="Kernzahlen" aria-busy="true"></div>
 <main aria-busy="true" id="main" tabindex="-1">
   <section class="card wide" aria-labelledby="kandidaten-h">
     <h2 id="kandidaten-h">Kandidaten <span class="pill">Papierliste</span></h2>
@@ -83,7 +83,7 @@ main>*,.status>*,.kpis>*,#summary>div{min-width:0}
   <section class="card" aria-labelledby="datenstand-h">
     <h2 id="datenstand-h">Datenstand</h2>
     <div class="status" id="datenstand"></div>
-    <h2 class="mt">News</h2>
+    <h3 class="mt">News</h3>
     <div id="news" class="formula"></div>
   </section>
 
@@ -173,7 +173,8 @@ const SEGMENTE = [["kern","Kern"],["unterbewertet","Unterbewertet"],["neu","Neu 
 let DATA = FALLBACK, aktiv = "kern";
 const fmt = n => typeof n === "number" ? n.toLocaleString("de-DE") : n;
 const fmtVorzeichen = n => (n > 0 ? "+" : "") + fmt(n);
-const standDatum = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso)); return m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(iso); };
+const standDatum = iso => { const v = String(iso); if(v.includes("T")) return new Date(v); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); return m ? new Date(+m[1], +m[2]-1, +m[3]) : new Date(v); };
+const isoDatumOk = v => { if(typeof v !== "string" || !v.trim()) return false; const m = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(v); if(!m) return false; if(v.length>10 && isNaN(Date.parse(v))) return false; const d = new Date(+m[1], +m[2]-1, +m[3]); return d.getFullYear()===+m[1] && d.getMonth()===+m[2]-1 && d.getDate()===+m[3]; };
 const datumFmt = iso => { const d = standDatum(iso); return isNaN(d) ? iso : d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"}); };
 const alterTage = iso => { const d = standDatum(iso), h = new Date(); return Math.round((new Date(h.getFullYear(),h.getMonth(),h.getDate()) - new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5); };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -196,14 +197,14 @@ function renderKandidaten(){
   const liste = DATA.kandidaten[aktiv] || [];
   document.getElementById("kandidaten").innerHTML = liste.length
     ? `<table><caption class="muted">Papierliste ${esc(SEGMENTE.find(([k])=>k===aktiv)[1])}, keine Kaufempfehlung</caption><thead><tr><th scope="col">Rang</th><th scope="col">Ticker</th><th scope="col" class="num">Score (1–100)</th></tr></thead><tbody>${
-        liste.map((k,i)=>`<tr><td>${i+1}</td><td>${esc(k.ticker)}</td><td class="num"><span class="score">${fmt(k.score)}</span><div class="bar" role="meter" aria-valuenow="${k.score}" aria-valuemin="0" aria-valuemax="100" aria-label="Score ${esc(k.ticker)}" aria-valuetext="${fmt(k.score)} von 100"><i style="width:${Math.max(0,Math.min(100,k.score))}%"></i></div></td></tr>`).join("")
+        liste.map((k,i)=>`<tr><td>${i+1}</td><td>${esc(k.ticker)}</td><td class="num"><span class="score">${fmt(k.score)}</span><div class="bar" role="meter" aria-valuenow="${k.score}" aria-valuemin="1" aria-valuemax="100" aria-label="Score ${esc(k.ticker)}" aria-valuetext="${fmt(k.score)} von 100"><i style="width:${Math.max(0,Math.min(100,k.score))}%"></i></div></td></tr>`).join("")
       }</tbody></table>`
     : `<div class="empty">${aktiv==="neu"?"Segment Neu noch leer — noch kein Lauf mit Cash-Ausnahme geliefert.":"Segment noch leer — noch keine Kandidaten nach Gates geliefert."} Nächster Schritt: Daily Refresh und Score-Lauf mit Gates. Keine erfundene Zuordnung.</div>`;
   if(fokusId && document.activeElement===document.body){ const f=document.getElementById(fokusId); if(f) f.focus(); }
 }
 
 function render(){
-  const standEl = document.getElementById("stand"); standEl.textContent = datumFmt(DATA.stand); if(/^\d{4}-\d{2}-\d{2}$/.test(DATA.stand)) standEl.dateTime = DATA.stand;
+  const standEl = document.getElementById("stand"); standEl.textContent = datumFmt(DATA.stand); standEl.dateTime = DATA.stand;
   document.getElementById("summary").innerHTML = [
     ["US bewertbar", fmt(DATA.datenstand.us_bewertbar_v41)],
     ["EU Teilscore", fmt(DATA.datenstand.eu_teilscore)],
@@ -212,12 +213,12 @@ function render(){
   ].map(([l,v])=>`<div><div class="muted">${l}</div><div class="kpi">${v}</div></div>`).join("");
   document.getElementById("score-version").textContent = DATA.score.version;
   document.getElementById("warnbox").innerHTML =
-    `<strong>Keine Kaufempfehlung.</strong> ${esc(DATA.hinweis)}
+    `<p class="warn-inner"><strong>Keine Kaufempfehlung.</strong> ${esc(DATA.hinweis)}
      Break-even: <strong>${fmt(DATA.backtest.break_even_totalverluste_je_kohorte)} fehlende Totalverluste je 6-Monats-Kohorte</strong>
-     löschen den Backtest-Überschuss bis Dezember 2025 aus.` + (alterTage(DATA.stand)>4 ? ` <strong>Achtung: Datenstand ist ${alterTage(DATA.stand)} Tage alt.</strong>` : "");
+     löschen den Backtest-Überschuss bis Dezember 2025 aus.` + (alterTage(DATA.stand)>4 ? ` <strong>Achtung: Datenstand ist ${alterTage(DATA.stand)} Tage alt.</strong>` : "") + "</p>";
   renderKandidaten();
   document.getElementById("gewichte").innerHTML = DATA.score.kennzahlen.map(k =>
-    `<div class="row"><span>${esc(k.name)}<br><code class="muted">${esc(k.formel)}</code></span><div class="bar" role="meter" aria-valuenow="${k.gewicht}" aria-valuemin="0" aria-valuemax="100" aria-label="Gewicht ${esc(k.name)}" aria-valuetext="${fmt(k.gewicht)} Prozent"><i style="width:${Math.max(0,Math.min(100,k.gewicht))}%"></i></div><span>${fmt(k.gewicht)} %</span></div>`).join("");
+    `<div class="row"><span>${esc(k.name)}<br><code class="muted">${esc(k.formel)}</code></span><div class="bar" role="meter" aria-valuenow="${k.gewicht}" aria-valuemin="0" aria-valuemax="100" aria-label="Gewicht ${esc(k.name)}" aria-valuetext="${fmt(k.gewicht)} Prozent"><i style="width:${Math.max(0,Math.min(100,k.gewicht))}%"></i></div><span>${fmt(k.gewicht)}\u00a0%</span></div>`).join("");
   document.getElementById("formeln").innerHTML = "";
   document.getElementById("regeln").innerHTML = DATA.score.regeln.length ? DATA.score.regeln.map(r=>`<li>${esc(r)}</li>`).join("") : "<li>Keine Regeln in data.json angegeben.</li>";
   const d = DATA.datenstand;
@@ -230,12 +231,12 @@ function render(){
     <span>Refresh</span><span>${esc(d.refresh)}</span>`;
   document.getElementById("news").innerHTML =
     `<div>US: ${esc(DATA.news.us)}</div><div>EU: ${esc(DATA.news.eu)}</div>` +
-    (DATA.news.eintraege||[]).filter(n=>n.datum||n.titel).map(n=>`<div class="muted">${esc(n.datum||"")} ${esc(n.titel||"")}</div>`).join("");
+    (DATA.news.eintraege||[]).filter(n=>(n.datum&&n.datum.trim())||(n.titel&&n.titel.trim())).map(n=>{const d=(n.datum||"").trim();return `<div class="muted">${esc(isoDatumOk(d)?datumFmt(d):d)} ${esc((n.titel||"").trim())}</div>`;}).join("");
   const b = DATA.backtest, s = b.sauberer_vergleich;
   document.getElementById("backtest").innerHTML = `
-    <div class="kpis"><div><div class="kpi">${fmtVorzeichen(b.portfolio_netto_eur_pct)} %</div><div class="muted">Obergrenze, unbewiesen</div></div><div><div class="kpi">${fmt(b.break_even_totalverluste_je_kohorte)}</div><div class="muted">Break-even Totalverluste je Kohorte</div></div></div>
-    <p class="muted">netto EUR gegen ${esc(b.benchmark)} ${fmtVorzeichen(b.benchmark_pct)} %, Überschuss ${fmtVorzeichen(b.ueberschuss_pp)} Prozentpunkte.
-    Sauberer Vergleich ${esc(s.zeitraum)}: ${fmtVorzeichen(s.portfolio_pct)} % gegen ${fmtVorzeichen(s.benchmark_pct)} %, Überschuss ${fmtVorzeichen(s.ueberschuss_pp)} Prozentpunkte.</p>
+    <div class="kpis"><div><div class="kpi">${fmtVorzeichen(b.portfolio_netto_eur_pct)}\u00a0%</div><div class="muted">Obergrenze, unbewiesen</div></div><div><div class="kpi">${fmt(b.break_even_totalverluste_je_kohorte)}</div><div class="muted">Break-even Totalverluste je Kohorte</div></div></div>
+    <p class="muted">netto EUR gegen ${esc(b.benchmark)} ${fmtVorzeichen(b.benchmark_pct)}\u00a0%, Überschuss ${fmtVorzeichen(b.ueberschuss_pp)} Prozentpunkte.
+    Sauberer Vergleich ${esc(s.zeitraum)}: ${fmtVorzeichen(s.portfolio_pct)}\u00a0% gegen ${fmtVorzeichen(s.benchmark_pct)}\u00a0%, Überschuss ${fmtVorzeichen(s.ueberschuss_pp)} Prozentpunkte.</p>
     <p><strong class="warn-text">Unbewiesen:</strong> ${esc(b.warnhinweis)}</p>`;
   document.getElementById("koordination").innerHTML =
     DATA.koordination.length ? DATA.koordination.map(k=>`<span>${esc(k.wer)}</span><span>${esc(k.aufgabe)}</span>`).join("") : '<span class="muted">Keine Einträge in data.json.</span>';
@@ -247,24 +248,22 @@ function valide(j){
   const num = v => typeof v === "number" && isFinite(v);
   const zaehler = v => Number.isInteger(v) && v >= 0;
   const str = v => typeof v === "string" && v.trim().length > 0;
-  const standOk = v => { if(!str(v)) return false; const m = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(v);
-    if(!m) return false; if(v.length>10 && isNaN(Date.parse(v))) return false;
-    const d = new Date(+m[1], +m[2]-1, +m[3]);
-    return d.getFullYear()===+m[1] && d.getMonth()===+m[2]-1 && d.getDate()===+m[3]; };
+  const standOk = isoDatumOk;
   const sv = j && j.backtest && j.backtest.sauberer_vergleich;
   return j && j.schema_version===1 && standOk(j.stand) && str(j.hinweis)
     && j.kandidaten && ["kern","unterbewertet","neu"].every(k=>Array.isArray(j.kandidaten[k])
-        && j.kandidaten[k].every(x=>x && str(x.ticker) && num(x.score) && x.score>=0 && x.score<=100)
+        && j.kandidaten[k].every(x=>x && str(x.ticker) && num(x.score) && x.score>=1 && x.score<=100)
         && j.kandidaten[k].every((x,i,a)=>i===0 || a[i-1].score>=x.score)
-        && new Set(j.kandidaten[k].map(x=>x.ticker.toUpperCase())).size===j.kandidaten[k].length)
+        && new Set(j.kandidaten[k].map(x=>x.ticker.trim().toUpperCase())).size===j.kandidaten[k].length)
     && j.score && str(j.score.version) && Array.isArray(j.score.kennzahlen) && j.score.kennzahlen.length>0
         && j.score.kennzahlen.every(k=>k && str(k.name) && num(k.gewicht) && k.gewicht>=0 && k.gewicht<=100 && str(k.formel))
         && Math.abs(j.score.kennzahlen.reduce((a,k)=>a+k.gewicht,0)-100)<=0.5
+        && new Set(j.score.kennzahlen.map(k=>k.name.trim().toLowerCase())).size===j.score.kennzahlen.length
         && Array.isArray(j.score.regeln) && j.score.regeln.every(str)
     && j.datenstand && ["listings","stammaktien_instrumente","us_bewertbar_v41","eu_teilscore","eu_ok","eu_gesamt"].every(k=>zaehler(j.datenstand[k]))
         && j.datenstand.eu_ok <= j.datenstand.eu_gesamt && str(j.datenstand.refresh)
     && j.news && str(j.news.us) && str(j.news.eu) && Array.isArray(j.news.eintraege)
-        && j.news.eintraege.every(n=>n && typeof n==="object" && (n.datum===undefined||typeof n.datum==="string") && (n.titel===undefined||typeof n.titel==="string"))
+        && j.news.eintraege.every(n=>n && typeof n==="object" && !Array.isArray(n) && (n.datum===undefined||typeof n.datum==="string") && (n.titel===undefined||typeof n.titel==="string"))
     && j.backtest && num(j.backtest.portfolio_netto_eur_pct) && str(j.backtest.benchmark)
         && num(j.backtest.benchmark_pct) && num(j.backtest.ueberschuss_pp)
         && num(j.backtest.break_even_totalverluste_je_kohorte) && j.backtest.break_even_totalverluste_je_kohorte>=0 && str(j.backtest.warnhinweis)
@@ -273,8 +272,11 @@ function valide(j){
         && Math.abs(sv.ueberschuss_pp-(sv.portfolio_pct-sv.benchmark_pct))<=0.2
     && Array.isArray(j.koordination) && j.koordination.every(k=>k && str(k.wer) && str(k.aufgabe));
 }
+let letztesAlter = null;
 function statusZeigen(){
   const alter = alterTage(DATA.stand);
+  letztesAlter = alter;
+  const retryFokus = document.activeElement && document.activeElement.id === "retry";
   const alterText = alter===0 ? " (heute)" : alter===1 ? " (1 Tag alt)" : alter>1 ? ` (${alter} Tage alt)` : "";
   const el = document.getElementById("datenstatus");
   if(zustand==="fallback"){
@@ -287,6 +289,12 @@ function statusZeigen(){
   document.getElementById("main").setAttribute("aria-busy","false");
   document.getElementById("summary").setAttribute("aria-busy","false");
   if(fokusNachLaden){ fokusNachLaden = false; el.focus(); }
+  else if(retryFokus){ const r = document.getElementById("retry"); if(r) r.focus(); }
+}
+function fallbackZeigen(grund){
+  DATA = FALLBACK; zustand = "fallback"; zustandGrund = grund;
+  document.getElementById("quelle").textContent = "Daten: eingebetteter Fallback";
+  render(); statusZeigen();
 }
 let fokusNachLaden = false;
 function ladeDaten(){
@@ -295,15 +303,27 @@ function ladeDaten(){
   if(fokusNachLaden) document.getElementById("datenstatus").focus();
   document.getElementById("main").setAttribute("aria-busy","true");
   document.getElementById("summary").setAttribute("aria-busy","true");
+  if(typeof fetch !== "function" || typeof AbortController !== "function"){
+    fallbackZeigen("data.json konnte nicht geladen werden (Browser ohne Fetch-Unterstützung)");
+    return;
+  }
   const abbruch = new AbortController();
   const zeitlimit = setTimeout(() => abbruch.abort(), 8000);
   fetch("data.json", {signal: abbruch.signal, cache: "no-cache"})
     .then(r => { if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
     .then(j => { clearTimeout(zeitlimit); if(!valide(j)) throw new Error("Schema unvollständig oder falsch"); DATA=j; zustand="bereit"; document.getElementById("quelle").textContent="Daten: data.json"; render(); statusZeigen(); })
-    .catch(e => { DATA=FALLBACK; zustand="fallback"; clearTimeout(zeitlimit); zustandGrund = e.name==="AbortError" ? "Zeitüberschreitung beim Laden von data.json (8 s)" : /^HTTP \d+$/.test(e.message) ? "data.json nicht erreichbar ("+e.message+")" : e.message==="Schema unvollständig oder falsch" ? e.message : "data.json konnte nicht geladen oder gelesen werden"; document.getElementById("quelle").textContent="Daten: eingebetteter Fallback"; render(); statusZeigen(); });
+    .catch(e => { clearTimeout(zeitlimit); fallbackZeigen(e.name==="AbortError" ? "Zeitüberschreitung beim Laden von data.json (8 s)" : /^HTTP \d+$/.test(e.message) ? "data.json nicht erreichbar ("+e.message+")" : e.message==="Schema unvollständig oder falsch" ? e.message : "data.json konnte nicht geladen oder gelesen werden"); });
 }
 render();
 ladeDaten();
+// Offener Tab: Frische-Anzeige darf nicht altern. Bei Tageswechsel neu rendern,
+// damit Status, Alter und Warnbox-Stale-Hinweis stimmen (Fokus bleibt erhalten).
+function alterPruefen(){
+  if(zustand === "laden" || letztesAlter === null) return;
+  if(alterTage(DATA.stand) !== letztesAlter){ render(); statusZeigen(); }
+}
+setInterval(alterPruefen, 60000);
+if(document.addEventListener) document.addEventListener("visibilitychange", () => { if(!document.hidden) alterPruefen(); });
 </script>
 </body>
 </html>
