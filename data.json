@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "stand": "2026-12-27",
+  "hinweis": "Papierliste, keine Kaufempfehlung. Score v4.1 ist eine unbewiesene Arbeits-Hypothese, Survivorship-Validierung laeuft.",
+  "kandidaten": {
+    "kern": [
+      {"ticker": "LNC", "score": 87.3},
+      {"ticker": "HG", "score": 86.9},
+      {"ticker": "LEVI", "score": 84.1},
+      {"ticker": "SNDK", "score": 82.3},
+      {"ticker": "AII", "score": 81.3}
+    ],
+    "unterbewertet": [],
+    "neu": []
+  },
+  "score": {
+    "version": "v4.1",
+    "status": "candidate_pending_validation",
+    "kennzahlen": [
+      {"name": "Umsatzrendite", "gewicht": 25, "formel": "Umsatz / Marktkapitalisierung"},
+      {"name": "FCF-Marge", "gewicht": 25, "formel": "(CFO - Capex) / Umsatz"},
+      {"name": "ROE", "gewicht": 15, "formel": "Net Income / Eigenkapital"},
+      {"name": "Gewinnrendite", "gewicht": 10, "formel": "Net Income / Marktkapitalisierung"},
+      {"name": "Buchwertrendite", "gewicht": 10, "formel": "Eigenkapital / Marktkapitalisierung"},
+      {"name": "Abstand 52W-Hoch", "gewicht": 10, "formel": "Kurs / 52-Wochen-Hoch - 1"},
+      {"name": "Mom60", "gewicht": 5, "formel": "Kurs heute / Kurs vor 60 Handelstagen - 1"}
+    ],
+    "regeln": [
+      "Perzentile je Kennzahl im Universum",
+      "Mindestens 5 von 7 Kennzahlen, mindestens 2 Bewertungskennzahlen, vorhandenes Gewicht mindestens 60, Renormierung ueber vorhandene Kennzahlen",
+      "Cash ueber 50 % der Bilanzsumme im Kern hart ausgeschlossen, Segment Neu mit Ausnahme",
+      "Filing-Alter hoechstens 180 Tage, Datenqualitaet mindestens 70, kein Veto, Top-Dezil"
+    ]
+  },
+  "datenstand": {
+    "listings": 98346,
+    "stammaktien_instrumente": 46917,
+    "us_bewertbar_v41": 2459,
+    "eu_teilscore": 1473,
+    "eu_ok": 2042,
+    "eu_gesamt": 2371,
+    "refresh": "werktags gegen 7 Uhr Europe/Berlin"
+  },
+  "news": {
+    "us": "News-Pilot US traegt",
+    "eu": "EU-News blockiert (Finnhub gratis), Quelle offen",
+    "eintraege": []
+  },
+  "backtest": {
+    "portfolio_netto_eur_pct": 389.1,
+    "benchmark": "MSCI World Net Total Return EUR",
+    "benchmark_pct": 205.5,
+    "ueberschuss_pp": 183.7,
+    "sauberer_vergleich": {"zeitraum": "bis Dezember 2025", "portfolio_pct": 273.95, "benchmark_pct": 163.40, "ueberschuss_pp": 110.55},
+    "break_even_totalverluste_je_kohorte": 0.94,
+    "warnhinweis": "Unbewiesen, Survivorship offen, In-Sample, Ergebnis ist eine Obergrenze."
+  },
+  "koordination": [
+    {"wer": "Muse", "aufgabe": "EDGAR-Abruf, Daily Refresh, data.json aktualisieren"},
+    {"wer": "Wuschel", "aufgabe": "EU-Backfill Dividenden, Buybacks, Capex"},
+    {"wer": "Pika", "aufgabe": "Survivorship-Validierung, Pruefung, Interface"},
+    {"wer": "Gemini", "aufgabe": "Dashboard-Entwurf"}
+  ]
+}
