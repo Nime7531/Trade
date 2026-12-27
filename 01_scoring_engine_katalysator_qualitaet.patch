@@ -1,0 +1,58 @@
+--- a/scoring_engine_katalysator_qualitaet_20261226.py
++++ b/scoring_engine_katalysator_qualitaet_20261226.py
+@@ -132,7 +132,8 @@
+ 
+ DEFAULT_EXCLUDED_TYPES = {
+     "etf", "etn", "etc", "spac", "spac_unit", "warrant_right",
+-    "structured_product", "structured_unit", "vorzugsaktie", "anleihe", "unbekannt",
++    "structured_product", "structured_unit", "vorzugsaktie", "anleihe",
++    "investment_fund", "unbekannt",
+ }
+ 
+ DEFAULT_SEPARATE_TYPES = {"reit", "cef_bdc", "mlp_lp_unit"}
+@@ -1449,11 +1450,12 @@
+ 
+             cov = (len(valid_scores_in_cat) / applicable_count) if applicable_count > 0 else 0.0
+             cat_coverages[cat] = cov
++            effective_min_metrics = min(cfg.min_metrics_per_category, applicable_count)
+ 
+             if applicable_count == 0:
+                 cat_scores[cat] = None
+                 cat_reasons[cat] = "missing_input"
+-            elif cov >= cfg.min_metric_coverage_per_category and len(valid_scores_in_cat) >= cfg.min_metrics_per_category:
++            elif cov >= cfg.min_metric_coverage_per_category and len(valid_scores_in_cat) >= effective_min_metrics:
+                 c_med = float(np.median(valid_scores_in_cat))
+                 cat_scores[cat] = round(c_med, 2)
+                 cat_reasons[cat] = "ok"
+@@ -1818,6 +1820,12 @@
+         "security_type": "spac",
+     })
+     rows.append({
++        "instrument_id": "SYN_FUND",
++        "ticker": "SFND",
++        "company_name": "SYNTHETISCH UCITS Fund",
++        "security_type": "investment_fund",
++    })
++    rows.append({
+         "instrument_id": "SYN_REIT",
+         "ticker": "SRT",
+         "company_name": "SYNTHETISCH Realty Trust",
+@@ -1913,6 +1921,9 @@
+     assert by_id.loc["SYN_ETF", "score_reason_code"] == "not_applicable_type"
+     assert math.isnan(by_id.loc["SYN_ETF", "final_score"])
+     assert by_id.loc["SYN_SPAC", "score_status"] == "excluded_type"
++    assert by_id.loc["SYN_FUND", "score_status"] == "excluded_type"
++    assert by_id.loc["SYN_FUND", "score_reason_code"] == "not_applicable_type"
++    assert math.isnan(by_id.loc["SYN_FUND", "final_score"])
+     assert by_id.loc["SYN_REIT", "score_status"] == "separate_profile_required"
+ 
+     # Peer-Trennung US vs. EU/ESEF + MTF-Ausnahme
+@@ -1980,6 +1991,8 @@
+     by_id_v2 = s_v2.set_index("instrument_id")
+     assert by_id_v2.loc["SYN_PULLBACK", "categories_expected"] == 6
+     assert by_id_v2.loc["SYN_PULLBACK", "categories_available"] == 6
++    assert by_id_v2.loc["SYN_CATALYST", "categories_available"] == 6
++    assert not math.isnan(by_id_v2.loc["SYN_CATALYST", "score_kapitalallokation"])
+     assert "momentum_qualitaet" in str(by_id_v2.loc["SYN_CATALYST", "setups_matched"])
+     assert "momentum_qualitaet_v1_ohne_wachstum" not in str(by_id_v2.loc["SYN_CATALYST", "setups_matched"])
+ 

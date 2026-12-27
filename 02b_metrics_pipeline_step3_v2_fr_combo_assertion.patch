@@ -1,0 +1,20 @@
+--- a/metrics_pipeline_step3_v2_filing_age_20261226.py
++++ b/metrics_pipeline_step3_v2_filing_age_20261226.py
+@@ -589,6 +589,17 @@
+     assert r_us_st_only.reason_code == "ok"
+     results.append(r_us_st_only)
+ 
++    # 2c) Kombi-Regressionstest: Extension-Anker + Kandidaten-Divergenz gleichzeitig
++    fr_combo = [
++        FactItem("ext:DettesLT", 400.0, "EUR", "2025-12-31", anchor_tag="ifrs-full:LongtermBorrowings", anchor_relation="narrower", is_extension=True),
++        FactItem("ifrs-full:NoncurrentFinancialLiabilities", 450.0, "EUR", "2025-12-31"),
++    ]
++    r_combo = resolve_debt_with_anchors("SYNTH_FR_COMBO", "FR", "IFRS", fr_combo, "EUR", "2025-12-31", as_of="2026-12-26")
++    assert r_combo.extension_via_anchor is True
++    assert r_combo.divergence_pct > 10.0
++    assert r_combo.reason_code == "debt_candidate_divergence|esef_extension_anchored"
++    results.append(r_combo)
++
+     # 3) Kandidaten-Divergenz (ES)
+     es_facts = [
+         FactItem("ifrs-full:LongtermBorrowings", 400.0, "EUR", "2025-12-31"),

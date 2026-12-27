@@ -1,0 +1,185 @@
+--- a/metrics_pipeline_step3_v2_filing_age_20261226.py
++++ b/metrics_pipeline_step3_v2_filing_age_20261226.py
+@@ -165,6 +165,27 @@
+     return best_fact, best_via_anchor, all_candidate_facts, excluded_op
+ 
+ 
++REASON_CODE_PRIORITY = (
++    "debt_candidate_divergence",
++    "missing_debt_concept",
++    "debt_none_reported",
++    "debt_double_count_prevented",
++    "includes_capital_leases",
++    "esef_extension_anchored",
++    "ok",
++)
++
++
++def _combine_reason_codes(codes: Sequence[str]) -> str:
++    """Kombiniert aktive Grundcodes dedupliziert in fester Rangfolge ('|'-getrennt; 'ok' exklusiv)."""
++    active = {c.strip() for c in codes if c and c.strip() and c.strip() != "ok"}
++    if not active:
++        return "ok"
++    rank_map = {code: idx for idx, code in enumerate(REASON_CODE_PRIORITY)}
++    ordered = sorted(active, key=lambda c: (rank_map.get(c, 99), c))
++    return "|".join(ordered)
++
++
+ def _relative_diff_pct(a: float, b: float) -> float:
+     denom = max(abs(a), abs(b), 1e-9)
+     return abs(a - b) / denom * 100.0
+@@ -235,18 +256,19 @@
+     cur_tag = cur_fact.tag if cur_fact else ""
+     includes_capital_leases = False
+     current_components_summed = False
++    short_term_borrowings_retained = False
+ 
+     # Fix 2 (Echtdaten-Test 2026-12-26): ShortTermBorrowings und
+     # LongTermDebtCurrent sind getrennte Komponenten, keine Alternativen.
+     # Beide addieren; DebtCurrent nur als Fallback, wenn beide fehlen.
++    us_by_tag: Dict[str, FactItem] = {}
+     if not is_ifrs:
+-        by_tag = {}
+         for f in facts:
+             if (not f.dimensions and f.currency == reporting_currency
+                     and f.period_end == period_end):
+-                by_tag.setdefault(f.tag, f)
+-        st = by_tag.get("us-gaap:ShortTermBorrowings")
+-        ltc = by_tag.get("us-gaap:LongTermDebtCurrent")
++                us_by_tag.setdefault(f.tag, f)
++        st = us_by_tag.get("us-gaap:ShortTermBorrowings")
++        ltc = us_by_tag.get("us-gaap:LongTermDebtCurrent")
+         if st is not None and ltc is not None:
+             cur_val = st.value + ltc.value
+             cur_tag = "us-gaap:ShortTermBorrowings+us-gaap:LongTermDebtCurrent"
+@@ -259,21 +281,37 @@
+     # Fix 4: LongTermDebtAndCapitalLeaseObligations enthaelt Kapital-Leasing.
+     # FinanceLeaseLiabilityNoncurrent herausrechnen, sonst vermerken.
+     if not is_ifrs and lt_fact and lt_fact.tag == "us-gaap:LongTermDebtAndCapitalLeaseObligations":
+-        fin_nc = next((f for f in facts
+-                       if not f.dimensions and f.currency == reporting_currency
+-                       and f.period_end == period_end
+-                       and f.tag == "us-gaap:FinanceLeaseLiabilityNoncurrent"), None)
++        fin_nc = us_by_tag.get("us-gaap:FinanceLeaseLiabilityNoncurrent")
+         if fin_nc is not None:
+             lt_val = lt_fact.value - fin_nc.value
+             lt_tag = lt_fact.tag + "-FinanceLeaseLiabilityNoncurrent"
+         else:
+             includes_capital_leases = True
+ 
+-    # US-GAAP Guard: LongTermDebt (total) + Current darf nicht doppelt zaehlen
++    # US-GAAP Guard: LongTermDebt (total) darf nicht doppelt mit LongTermDebtCurrent /
++    # DebtCurrent zaehlen, muss aber separate ShortTermBorrowings beibehalten!
+     if not is_ifrs and lt_fact and lt_fact.tag == "us-gaap:LongTermDebt" and cur_fact:
+-        double_count_prevented = True
+-        cur_val = 0.0
+-        cur_tag = f"skipped_for_total({cur_fact.tag})"
++        st = us_by_tag.get("us-gaap:ShortTermBorrowings")
++        ltc = us_by_tag.get("us-gaap:LongTermDebtCurrent")
++        if st is not None and ltc is not None:
++            cur_val = st.value
++            cur_tag = f"{st.tag}|skipped_for_total({ltc.tag})"
++            double_count_prevented = True
++            short_term_borrowings_retained = True
++            current_components_summed = False
++        elif st is not None:
++            cur_val = st.value
++            cur_tag = st.tag
++            short_term_borrowings_retained = True
++            current_components_summed = False
++        elif ltc is not None:
++            double_count_prevented = True
++            cur_val = 0.0
++            cur_tag = f"skipped_for_total({ltc.tag})"
++        else:
++            double_count_prevented = True
++            cur_val = 0.0
++            cur_tag = f"skipped_for_total({cur_fact.tag})"
+ 
+     # Leasing separat berechnen
+     lease_tags = IFRS_COMBINED_LEASE_TAGS if is_ifrs else (US_OPERATING_LEASE_TAGS + US_FINANCE_LEASE_TAGS)
+@@ -303,7 +341,10 @@
+                     and f.period_end == period_end):
+                 by_tag.setdefault(f.tag, f)
+         dc = by_tag.get("us-gaap:DebtCurrent")
+-        if dc is not None and cur_val is not None and not double_count_prevented:
++        skip_div_for_retained_st = bool(
++            lt_fact and lt_fact.tag == "us-gaap:LongTermDebt" and short_term_borrowings_retained
++        )
++        if dc is not None and cur_val is not None and not double_count_prevented and not skip_div_for_retained_st:
+             max_div = _relative_diff_pct(dc.value, cur_val)
+ 
+     extension_via_anchor = bool(lt_anchor or cur_anchor)
+@@ -357,26 +398,31 @@
+         )
+ 
+     debt_total_excl_leases = (lt_val or 0.0) + (cur_val or 0.0)
+-    reason_code = "ok"
++    reason_codes: List[str] = []
+     notes_parts: List[str] = []
+ 
+     if extension_via_anchor:
+-        reason_code = "esef_extension_anchored"
++        reason_codes.append("esef_extension_anchored")
+         notes_parts.append("Erweiterungstag via Anker aufgeloest")
+     if double_count_prevented:
+-        reason_code = "debt_double_count_prevented"
+-        notes_parts.append("US-GAAP LongTermDebt (Gesamt) verhindert Doppelzaehlung von Current")
++        reason_codes.append("debt_double_count_prevented")
++        if short_term_borrowings_retained:
++            notes_parts.append("US-GAAP LongTermDebt (Gesamt) verhindert Doppelzaehlung von LongTermDebtCurrent; ShortTermBorrowings beibehalten")
++        else:
++            notes_parts.append("US-GAAP LongTermDebt (Gesamt) verhindert Doppelzaehlung von Current")
++    elif short_term_borrowings_retained:
++        notes_parts.append("ShortTermBorrowings neben US-GAAP LongTermDebt (Gesamt) separat beibehalten")
+     if current_components_summed and not double_count_prevented:
+         notes_parts.append("ShortTermBorrowings+LongTermDebtCurrent addiert (Komponenten)")
+     if includes_capital_leases:
+-        if reason_code == "ok":
+-            reason_code = "includes_capital_leases"
++        reason_codes.append("includes_capital_leases")
+         notes_parts.append("LongTermDebtAndCapitalLeaseObligations enthaelt Kapital-Leasing, kein FinanceLeaseLiabilityNoncurrent zum Herausrechnen")
+     if max_div > 1.0:
+-        reason_code = "debt_candidate_divergence"
++        reason_codes.append("debt_candidate_divergence")
+         notes_parts.append(f"Kandidaten-Divergenz {max_div:.2f}%")
+     if is_ifrs and lease_total is not None and not include_operating_leases:
+         notes_parts.append("IFRS-16-Leasing getrennt ausgewiesen (nicht in debt_total_excl_leases)")
++    reason_code = _combine_reason_codes(reason_codes)
+ 
+     return DebtResolutionResult(
+         issuer_id=issuer_id,
+@@ -516,6 +562,33 @@
+     assert r_us.reason_code == "debt_double_count_prevented"
+     results.append(r_us)
+ 
++    # 2b) US-GAAP Guard mit separaten ShortTermBorrowings (st+ltc, st allein, st+DebtCurrent)
++    us_st_ltc_facts = [
++        FactItem("us-gaap:LongTermDebt", 5000.0, "USD", "2025-12-31"),
++        FactItem("us-gaap:LongTermDebtCurrent", 700.0, "USD", "2025-12-31"),
++        FactItem("us-gaap:ShortTermBorrowings", 300.0, "USD", "2025-12-31"),
++    ]
++    r_us_st_ltc = resolve_debt_with_anchors("SYNTH_US_ST_LTC", "US", "US-GAAP", us_st_ltc_facts, "USD", "2025-12-31", as_of="2026-12-26")
++    assert r_us_st_ltc.double_count_prevented is True
++    assert r_us_st_ltc.debt_current == 300.0
++    assert r_us_st_ltc.debt_total_excl_leases == 5300.0
++    assert "skipped_for_total(us-gaap:LongTermDebtCurrent)" in r_us_st_ltc.current_tag_used
++    assert r_us_st_ltc.reason_code == "debt_double_count_prevented"
++    results.append(r_us_st_ltc)
++
++    us_st_only_facts = [
++        FactItem("us-gaap:LongTermDebt", 5000.0, "USD", "2025-12-31"),
++        FactItem("us-gaap:ShortTermBorrowings", 300.0, "USD", "2025-12-31"),
++        FactItem("us-gaap:DebtCurrent", 1000.0, "USD", "2025-12-31"),
++    ]
++    r_us_st_only = resolve_debt_with_anchors("SYNTH_US_ST_ONLY", "US", "US-GAAP", us_st_only_facts, "USD", "2025-12-31", as_of="2026-12-26")
++    assert r_us_st_only.double_count_prevented is False
++    assert r_us_st_only.debt_current == 300.0
++    assert r_us_st_only.debt_total_excl_leases == 5300.0
++    assert r_us_st_only.divergence_pct == 0.0
++    assert r_us_st_only.reason_code == "ok"
++    results.append(r_us_st_only)
++
+     # 3) Kandidaten-Divergenz (ES)
+     es_facts = [
+         FactItem("ifrs-full:LongtermBorrowings", 400.0, "EUR", "2025-12-31"),
